@@ -31,6 +31,21 @@
 #include "audio/common/audiotypes.h"
 
 namespace muse::audio::dsp {
+//! FontDaw (FD-216): clamps interleaved samples to [-1, 1]; NaN becomes 0 so a device never gets it.
+//! No allocation, safe on the audio thread.
+inline void clampToFullScale(float* buffer, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        float s = buffer[i];
+        if (!(s >= -1.f)) {
+            s = std::isnan(s) ? 0.f : -1.f;
+        } else if (s > 1.f) {
+            s = 1.f;
+        }
+        buffer[i] = s;
+    }
+}
+
 inline float balanceGain(const balance_t balance, const int audioChannelNumber)
 {
     return (audioChannelNumber * 2 - 1) * balance + 1.f;
