@@ -26,10 +26,10 @@
 //! (saveSoundTracks). The file is decoded and the level it settles at is compared with the level
 //! the master fader or effect should give.
 //!
-//! The tests named DISABLED_* state what the export should do and fail on the code as it is (the
-//! master chain is left out of both paths). They are disabled so that the suite stays green while
-//! the bug is open; run them with --gtest_also_run_disabled_tests to see the failure. The fix
-//! removes the prefix.
+//! The single-file export renders through the master chain (FD-218, for 0.1.2). The multi-file
+//! export does not yet: its tests are named DISABLED_*, so the suite stays green until it does
+//! (decided for main after 0.1.2, with an export option "Through the master", see FD-218). Run them
+//! with --gtest_also_run_disabled_tests to see the failure; that work removes the prefix.
 
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
@@ -353,12 +353,13 @@ TEST_F(Audio_ExportMasterChainTests, TrackFaderIsInTheExport)
 }
 
 //! The master fader at -12 dB lowers the export by 12 dB
-TEST_F(Audio_ExportMasterChainTests, DISABLED_SingleFileExportAppliesTheMasterFader)
+TEST_F(Audio_ExportMasterChainTests, SingleFileExportAppliesTheMasterFader)
 {
     setVolume(MASTER_TRACK_ID, -12.f);
     EXPECT_NEAR(exportSingleFile().level, SOURCE_LEVEL * dbToGain(-12.f), 1e-4f);
 }
 
+//! FD-218: not yet, the multi-file export has no master stage (main, after 0.1.2)
 TEST_F(Audio_ExportMasterChainTests, DISABLED_MultiFileExportAppliesTheMasterFader)
 {
     setVolume(MASTER_TRACK_ID, -12.f);
@@ -367,7 +368,7 @@ TEST_F(Audio_ExportMasterChainTests, DISABLED_MultiFileExportAppliesTheMasterFad
 
 //! A master effect is in the export, and the clip warning's peak is measured after it.
 //! (The test effect is an instant gain, so the file's peak is a clean check of the reported one.)
-TEST_F(Audio_ExportMasterChainTests, DISABLED_SingleFileExportAppliesTheMasterEffects)
+TEST_F(Audio_ExportMasterChainTests, SingleFileExportAppliesTheMasterEffects)
 {
     m_context->setFxChainParams(MASTER_TRACK_ID, masterFxChain());
 
@@ -377,6 +378,7 @@ TEST_F(Audio_ExportMasterChainTests, DISABLED_SingleFileExportAppliesTheMasterEf
     EXPECT_NEAR(e.reported, e.peak, 1e-6f);
 }
 
+//! FD-218: not yet, the multi-file export has no master stage (main, after 0.1.2)
 TEST_F(Audio_ExportMasterChainTests, DISABLED_MultiFileExportAppliesTheMasterEffects)
 {
     m_context->setFxChainParams(MASTER_TRACK_ID, masterFxChain());

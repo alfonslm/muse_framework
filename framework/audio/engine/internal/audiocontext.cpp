@@ -1141,7 +1141,10 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice,
     using namespace muse::audio::soundtrack;
 
     const secs_t totalDuration = m_player->duration();
-    auto writer = std::make_shared<SoundTrackWriter>(dstDevice, format, totalDuration, m_mixer);
+    //! FontDaw (FD-218): the export renders through the master chain (master fx, master fader),
+    //! as it is heard; the writer measures the clip warning's peak after it. Mastering mode's
+    //! clamp is not in the chain (see doSelfProcess), so the export keeps float headroom (FD-216)
+    auto writer = std::make_shared<SoundTrackWriter>(dstDevice, format, totalDuration, m_masterTrack.chain);
 
     writer->progress().progressChanged().onReceive(this, [this](int64_t current, int64_t total, std::string /*title*/) {
         m_saveSoundTracksProgress.progress.send(current, total, SaveSoundTrackStage::WritingSoundTrack);
@@ -1162,7 +1165,8 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice,
     Operation func = [this, writer, &ret]() {
         setMode(ProcessMode::PlayingOffline);
         ret = writer->write();
-        m_mixer->setOutputSpec(outputSpec());
+        //! FontDaw (FD-218): the writer set the export's spec on the whole master chain, mixer included
+        m_masterTrack.chain->setOutputSpec(outputSpec());
         setMode(ProcessMode::Idle);
         m_player->seek(TimePosition::zero(m_outputSpec.sampleRate));
     };
@@ -1545,7 +1549,7 @@ void AudioContext::doSelfProcess(float* buffer, samples_t samplesPerChannel)
 
     //! FontDaw (FD-216): Mastering mode clamps the real-time output after the master chain and its
     //! meter (which therefore still measures before the clamp). The offline export does not pass
-    //! here (it renders from the mixer); the check is a guard.
+    //! here (it renders from the master chain, FD-218); the check is a guard.
     if (m_masterClipsAtFullScale.load(std::memory_order_relaxed) && mode() != ProcessMode::PlayingOffline) {
         dsp::clampToFullScale(buffer, static_cast<size_t>(samplesPerChannel) * m_outputSpec.audioChannelCount);
     }
