@@ -742,37 +742,38 @@ async::Promise<AutomatedControlParamsChanges> Playback::automatedControlParamsCh
     }, PromiseType::AsyncByBody);
 }
 
-async::Promise<bool> Playback::saveSoundTrack(const SoundTrackFormat& format, io::IODevice& dstDevice)
+async::Promise<SoundTrackResult> Playback::saveSoundTrack(const SoundTrackFormat& format, io::IODevice& dstDevice)
 {
     ONLY_AUDIO_MAIN_THREAD;
-    return async::make_promise<bool>([this, format, &dstDevice](auto resolve, auto reject) {
+    return async::make_promise<SoundTrackResult>([this, format, &dstDevice](auto resolve, auto reject) {
         ONLY_AUDIO_MAIN_THREAD;
         Msg msg = rpc::make_request(ctxId(), MsgCode::SaveSoundTrack, RpcPacker::pack(format, reinterpret_cast<uintptr_t>(&dstDevice)));
         channel()->send(msg, [resolve, reject](const Msg& res) {
             ONLY_AUDIO_MAIN_THREAD;
-            Ret ret;
+            //! FontDaw: the reply is a RetVal<SoundTrackResult>, also when it is an error
+            RetVal<SoundTrackResult> ret;
             IF_ASSERT_FAILED(RpcPacker::unpack(res.data, ret)) {
                 doReject(MsgCode::SaveSoundTrack, reject, audio::make_ret(Err::InvalidRpcData));
                 return;
             }
 
-            if (ret) {
-                (void)resolve(true);
+            if (ret.ret) {
+                (void)resolve(ret.val);
             } else {
-                doReject(MsgCode::SaveSoundTrack, reject, ret);
+                doReject(MsgCode::SaveSoundTrack, reject, ret.ret);
             }
         });
-        return Promise<bool>::dummy_result();
+        return Promise<SoundTrackResult>::dummy_result();
     }, PromiseType::AsyncByBody);
 }
 
 //! Sends the export to the engine: the targets are flattened into track ids, track counts and
 //! device pointers for the RPC message.
-async::Promise<bool> Playback::saveSoundTracks(const SoundTrackFormat& format, const SoundTrackTargetList& targets,
-                                               const SoundTracksExportOptions& options)
+async::Promise<SoundTrackResult> Playback::saveSoundTracks(const SoundTrackFormat& format, const SoundTrackTargetList& targets,
+                                                           const SoundTracksExportOptions& options)
 {
     ONLY_AUDIO_MAIN_THREAD;
-    return async::make_promise<bool>([this, format, targets, options](auto resolve, auto reject) {
+    return async::make_promise<SoundTrackResult>([this, format, targets, options](auto resolve, auto reject) {
         ONLY_AUDIO_MAIN_THREAD;
 
         //! NOTE Flattened for packing: trackCounts[i] consecutive ids of trackIds belong to target i
@@ -792,19 +793,20 @@ async::Promise<bool> Playback::saveSoundTracks(const SoundTrackFormat& format, c
                                                                                        options.idleUntilFirstNote));
         channel()->send(msg, [resolve, reject](const Msg& res) {
             ONLY_AUDIO_MAIN_THREAD;
-            Ret ret;
+            //! FontDaw: the reply is a RetVal<SoundTrackResult>, also when it is an error
+            RetVal<SoundTrackResult> ret;
             IF_ASSERT_FAILED(RpcPacker::unpack(res.data, ret)) {
                 doReject(MsgCode::SaveSoundTracks, reject, audio::make_ret(Err::InvalidRpcData));
                 return;
             }
 
-            if (ret) {
-                (void)resolve(true);
+            if (ret.ret) {
+                (void)resolve(ret.val);
             } else {
-                doReject(MsgCode::SaveSoundTracks, reject, ret);
+                doReject(MsgCode::SaveSoundTracks, reject, ret.ret);
             }
         });
-        return Promise<bool>::dummy_result();
+        return Promise<SoundTrackResult>::dummy_result();
     }, PromiseType::AsyncByBody);
 }
 

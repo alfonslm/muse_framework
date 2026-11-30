@@ -809,21 +809,22 @@ void EngineRpcController::init()
 
         // Export
 
+        //! FontDaw: both export replies are a RetVal<SoundTrackResult>, also the error ones (the main side unpacks one)
         onLongRequest(ctxId, MsgCode::SaveSoundTrack, [this](const Msg& msg) {
             ONLY_AUDIO_RPC_THREAD;
             SoundTrackFormat format;
             uintptr_t dstDevicePtr = 0;
             IF_ASSERT_FAILED(RpcPacker::unpack(msg.data, format, dstDevicePtr)) {
-                return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+                return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidRpcData));
             }
             io::IODevice& dstDevice = *reinterpret_cast<io::IODevice*>(dstDevicePtr);
             if (auto actx = audioContext(msg.ctxId)) {
-                actx->saveSoundTrack(dstDevice, format).onResolve(this, [this, msg](const Ret& ret) {
-                    channel()->send(make_response_ret(msg, ret));
+                actx->saveSoundTrack(dstDevice, format).onResolve(this, [this, msg](const RetVal<SoundTrackResult>& retVal) {
+                    channel()->send(make_response_ret(msg, retVal));
                 });
                 return make_response_delayed(msg);
             } else {
-                return make_response_ret(msg, make_ret(Err::InvalidContext));
+                return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidContext));
             }
         });
 
@@ -835,10 +836,10 @@ void EngineRpcController::init()
             std::vector<uint64_t> dstDevicePtrs;
             SoundTracksExportOptions options;
             IF_ASSERT_FAILED(RpcPacker::unpack(msg.data, format, trackIds, trackCounts, dstDevicePtrs, options.idleUntilFirstNote)) {
-                return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+                return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidRpcData));
             }
             IF_ASSERT_FAILED(trackCounts.size() == dstDevicePtrs.size()) {
-                return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+                return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidRpcData));
             }
 
             SoundTrackTargetList targets;
@@ -846,7 +847,7 @@ void EngineRpcController::init()
             size_t offset = 0;
             for (size_t i = 0; i < dstDevicePtrs.size(); ++i) {
                 IF_ASSERT_FAILED(offset <= trackIds.size() && trackCounts.at(i) <= trackIds.size() - offset) {
-                    return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+                    return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidRpcData));
                 }
                 const size_t count = static_cast<size_t>(trackCounts.at(i));
 
@@ -857,16 +858,16 @@ void EngineRpcController::init()
                 offset += count;
             }
             IF_ASSERT_FAILED(offset == trackIds.size()) {
-                return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+                return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidRpcData));
             }
 
             if (auto actx = audioContext(msg.ctxId)) {
-                actx->saveSoundTracks(targets, format, options).onResolve(this, [this, msg](const Ret& ret) {
-                    channel()->send(make_response_ret(msg, ret));
+                actx->saveSoundTracks(targets, format, options).onResolve(this, [this, msg](const RetVal<SoundTrackResult>& retVal) {
+                    channel()->send(make_response_ret(msg, retVal));
                 });
                 return make_response_delayed(msg);
             } else {
-                return make_response_ret(msg, make_ret(Err::InvalidContext));
+                return make_response_ret(msg, RetVal<SoundTrackResult>::make_ret(Err::InvalidContext));
             }
         });
 

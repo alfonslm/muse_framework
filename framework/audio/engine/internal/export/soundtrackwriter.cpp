@@ -29,6 +29,8 @@
 
 #include "audio/common/audioerrors.h"
 
+#include "../dsp/audiomathutils.h"
+
 #include "encoderfactory.h"
 
 #include "log.h"
@@ -81,6 +83,8 @@ Ret SoundTrackWriter::write()
     if (!m_source || !m_encoderPtr) {
         return false;
     }
+
+    m_peak = 0.f;
 
     m_source->setOutputSpec(m_encoderPtr->format().outputSpec);
     m_source->setMode(ProcessMode::PlayingOffline);
@@ -152,6 +156,9 @@ Ret SoundTrackWriter::writeStreaming()
         std::fill(m_intermBuffer.begin(), m_intermBuffer.end(), 0.f);
 
         m_source->process(m_intermBuffer.data(), chunk);
+
+        //! FontDaw: measure the mix before encoding (interleaved, only chunk frames are valid)
+        dsp::updatePeak(m_peak, m_intermBuffer.data(), static_cast<size_t>(chunk) * m_encoderPtr->format().outputSpec.audioChannelCount);
 
         const size_t encoded = m_encoderPtr->encode(chunk, m_intermBuffer.data());
         if (encoded == 0) {

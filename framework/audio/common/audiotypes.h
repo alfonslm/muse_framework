@@ -128,7 +128,16 @@ enum class AudioSampleFormat {
     Undefined = 0,
     Int16,
     Int24,
-    Float32
+    Float32,
+    Int32 //! FontDaw: appended, saved settings store the integer values
+};
+
+//! FontDaw: what an export measured. One entry per written file, in target order
+//! (a single-file export has one). A peak is the highest absolute sample of the rendered mix
+//! before encoding (1.0 = full scale, 0 dBFS); a mix with a non-finite sample (NaN or infinity)
+//! reports +infinity. This is a sample peak, not a true (inter-sample) peak.
+struct SoundTrackResult {
+    std::vector<float> peaks;
 };
 
 struct SoundTrackFormat {

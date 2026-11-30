@@ -34,6 +34,8 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/audioresourcetypes_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/wavtestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/wavdecoder_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/wavencoder_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiodecoder_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/clipaudionode_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/musicaltimemap_tests.cpp

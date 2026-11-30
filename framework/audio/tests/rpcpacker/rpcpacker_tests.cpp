@@ -21,6 +21,8 @@
  */
 #include <gtest/gtest.h>
 
+#include <limits>
+
 // audiotypes.h is included inside a `#pragma pack(push, 1)` region below so that
 // the KNOWN_FIELDS() size checks (which assert sizeof(T) equals the sum of its
 // field sizes) are not thrown off by alignment padding. Packing must NOT reach
@@ -35,6 +37,7 @@
 #include "audio/common/audiotypes.h"
 #pragma pack(pop)
 
+#include "audio/common/audioerrors.h"
 #include "audio/common/audiocliptypes.h"
 
 #include "audio/common/rpc/rpcpacker.h"
@@ -369,6 +372,39 @@ TEST_F(Audio_RpcPackerTests, SoundTrackFormat)
 
     EXPECT_TRUE(ok);
     EXPECT_TRUE(origin == unpacked);
+}
+
+TEST_F(Audio_RpcPackerTests, SoundTrackResult)
+{
+    RetVal<SoundTrackResult> origin;
+    origin.ret = make_ok();
+    origin.val.peaks = { 0.5f, 1.25f, std::numeric_limits<float>::infinity() };
+
+    ByteArray data = rpc::RpcPacker::pack(origin);
+
+    RetVal<SoundTrackResult> unpacked;
+    ASSERT_TRUE(rpc::RpcPacker::unpack(data, unpacked));
+
+    EXPECT_TRUE(unpacked.ret);
+    ASSERT_EQ(unpacked.val.peaks.size(), 3u);
+    EXPECT_FLOAT_EQ(unpacked.val.peaks[0], 0.5f);
+    EXPECT_FLOAT_EQ(unpacked.val.peaks[1], 1.25f);
+    EXPECT_EQ(unpacked.val.peaks[2], std::numeric_limits<float>::infinity());
+}
+
+TEST_F(Audio_RpcPackerTests, SoundTrackResult_Error)
+{
+    RetVal<SoundTrackResult> origin = RetVal<SoundTrackResult>::make_ret(Err::ErrorEncode);
+
+    ByteArray data = rpc::RpcPacker::pack(origin);
+
+    RetVal<SoundTrackResult> unpacked;
+    unpacked.val.peaks = { 1.f }; // must be overwritten
+    ASSERT_TRUE(rpc::RpcPacker::unpack(data, unpacked));
+
+    EXPECT_FALSE(unpacked.ret);
+    EXPECT_EQ(unpacked.ret.code(), static_cast<int>(Err::ErrorEncode));
+    EXPECT_TRUE(unpacked.val.peaks.empty());
 }
 
 TEST_F(Audio_RpcPackerTests, AudioSourceParams)

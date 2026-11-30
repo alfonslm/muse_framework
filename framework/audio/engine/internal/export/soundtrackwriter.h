@@ -51,6 +51,9 @@ public:
 
     Progress progress();
 
+    //! FontDaw: sample peak of the audio data written by the last write() (phase 2 only)
+    float peak() const { return m_peak; }
+
 private:
     Ret writeStreaming();
 
@@ -65,6 +68,8 @@ private:
     samples_t m_totalSamples = 0;
 
     encode::AbstractAudioEncoderPtr m_encoderPtr;
+
+    float m_peak = 0.f;
 
     Progress m_progress;
     std::atomic<bool> m_isAborted = false;

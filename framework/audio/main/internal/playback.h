@@ -119,9 +119,9 @@ public:
     async::Promise<AutomatedControlParamsChanges> automatedControlParamsChanges(const TrackId trackId) const override;
 
     // Export
-    async::Promise<bool> saveSoundTrack(const SoundTrackFormat& format, io::IODevice& dstDevice) override;
+    async::Promise<SoundTrackResult> saveSoundTrack(const SoundTrackFormat& format, io::IODevice& dstDevice) override;
     //! NOTE See IPlayback::saveSoundTracks()
-    async::Promise<bool> saveSoundTracks(const SoundTrackFormat& format, const SoundTrackTargetList& targets,
+    async::Promise<SoundTrackResult> saveSoundTracks(const SoundTrackFormat& format, const SoundTrackTargetList& targets,
                                          const SoundTracksExportOptions& options = {}) override;
     void abortSavingAllSoundTracks() override;
     SaveSoundTrackProgress saveSoundTrackProgressChanged() const override;

@@ -114,6 +114,10 @@ bool WavEncoder::writePlaceholderHeader()
         header.bitsPerSample = 24;
         header.code = 1; // PCM
         break;
+    case AudioSampleFormat::Int32:
+        header.bitsPerSample = 32;
+        header.code = 1; // PCM
+        break;
     case AudioSampleFormat::Float32:
         header.bitsPerSample = 32;
         header.code = 3; // IEEE_FLOAT
@@ -182,6 +186,9 @@ size_t WavEncoder::encode(const samples_t samplesPerChannel, const float* input)
             break;
         case AudioSampleFormat::Int24:
             bitsPerSample = 24;
+            break;
+        case AudioSampleFormat::Int32:
+            bitsPerSample = 32;
             break;
         default:
             return 0;
