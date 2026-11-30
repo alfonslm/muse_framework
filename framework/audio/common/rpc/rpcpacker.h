@@ -454,6 +454,8 @@ inline void pack_custom(muse::msgpack::Packer& p, const muse::audio::SoundTrackR
 
 inline void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::SoundTrackResult& value)
 {
+    //! FontDaw: unpacking a vector appends, so start from an empty one
+    value.peaks.clear();
     p.process(value.peaks);
 }
 
