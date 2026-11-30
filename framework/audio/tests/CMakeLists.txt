@@ -38,6 +38,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiodecoder_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/clipaudionode_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/signalnode_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/musicaltimemap_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/codectestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/sndfileaudiodecoder_tests.cpp
