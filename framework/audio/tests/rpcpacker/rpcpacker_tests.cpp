@@ -251,11 +251,13 @@ TEST_F(Audio_RpcPackerTests, ControlParams)
     origin.volume = volume_db_t(0.6f);
     origin.balance = balance_t(0.5f);
     origin.muted = true;
+    origin.clipAtFullScale = true;
 
     KNOWN_FIELDS(origin,
                  origin.volume,
                  origin.balance,
-                 origin.muted);
+                 origin.muted,
+                 origin.clipAtFullScale);
 
     ByteArray data = rpc::RpcPacker::pack(origin);
 
@@ -264,6 +266,17 @@ TEST_F(Audio_RpcPackerTests, ControlParams)
 
     EXPECT_TRUE(ok);
     EXPECT_TRUE(origin == unpacked);
+    EXPECT_TRUE(unpacked.clipAtFullScale);
+
+    //! FontDaw (FD-216): the flag takes part in ==, and false survives the round trip
+    ControlParams off = origin;
+    off.clipAtFullScale = false;
+    EXPECT_TRUE(off != origin);
+
+    ControlParams unpackedOff;
+    EXPECT_TRUE(rpc::RpcPacker::unpack(rpc::RpcPacker::pack(off), unpackedOff));
+    EXPECT_FALSE(unpackedOff.clipAtFullScale);
+    EXPECT_TRUE(off == unpackedOff);
 }
 
 TEST_F(Audio_RpcPackerTests, ControlParams_Automation)

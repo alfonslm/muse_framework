@@ -31,6 +31,7 @@
 #include "audio/common/audioutils.h"
 
 #include "nodes/trackchain.h"
+#include "dsp/audiomathutils.h"
 #include "nodes/audiosourcenode.h"
 #include "nodes/signalnode.h"
 #include "nodes/automationcontrolnode.h"
@@ -442,6 +443,11 @@ void AudioContext::onControlParamsChanged(Track& track, const ControlParams& par
         control->setVolume(params.volume);
         control->setPan(params.balance);
         control->setMuted(params.muted);
+
+        //! FontDaw (FD-216): the master's Mastering mode; it is applied after the master chain in doSelfProcess
+        if (&track == &m_masterTrack) {
+            m_masterClipsAtFullScale.store(params.clipAtFullScale, std::memory_order_relaxed);
+        }
 
         //! NOTE For regular tracks
         if (mutedChanged && !params.muted && track.chain->source()) {
@@ -1536,4 +1542,11 @@ void AudioContext::doSelfProcess(float* buffer, samples_t samplesPerChannel)
 {
     ONLY_AUDIO_PROC_THREAD;
     m_playheadNode->process(buffer, samplesPerChannel);
+
+    //! FontDaw (FD-216): Mastering mode clamps the real-time output after the master chain and its
+    //! meter (which therefore still measures before the clamp). The offline export does not pass
+    //! here (it renders from the mixer); the check is a guard.
+    if (m_masterClipsAtFullScale.load(std::memory_order_relaxed) && mode() != ProcessMode::PlayingOffline) {
+        dsp::clampToFullScale(buffer, static_cast<size_t>(samplesPerChannel) * m_outputSpec.audioChannelCount);
+    }
 }

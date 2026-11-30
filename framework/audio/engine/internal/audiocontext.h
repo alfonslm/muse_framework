@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <atomic>
+
 #include "iaudiocontext.h"
 #include "nodes/audionode.h"
 
@@ -217,6 +219,8 @@ private:
     std::shared_ptr<Mixer> m_mixer;
 
     Track m_masterTrack;
+    //! FontDaw (FD-216): Mastering mode; set on the engine thread, read on the audio thread
+    std::atomic<bool> m_masterClipsAtFullScale { false };
     std::vector<Track> m_tracks;
     async::Channel<TrackId> m_trackAdded;
     async::Channel<TrackId> m_trackRemoved;

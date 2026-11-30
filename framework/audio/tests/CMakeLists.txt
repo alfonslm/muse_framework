@@ -44,6 +44,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/audiodrivercontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/enginerpccontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/playback_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/masterclip_tests.cpp
 )
 
 # FontDaw: these test the WAV encoder and the sound track writer, which are built only with audio export

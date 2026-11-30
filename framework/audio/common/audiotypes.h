@@ -465,10 +465,12 @@ struct ControlParams {
     AutomatableValue<volume_db_t> volume;
     AutomatableValue<balance_t> balance;
     bool muted = false;
+    bool clipAtFullScale = false; //! FontDaw (FD-216): master only; Mastering mode clamps the master output at 0 dBFS
 
     bool operator ==(const ControlParams& other) const
     {
         return muted == other.muted
+               && clipAtFullScale == other.clipAtFullScale
                && volume == other.volume
                && balance == other.balance;
     }
