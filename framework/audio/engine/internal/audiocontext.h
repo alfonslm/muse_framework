@@ -132,9 +132,9 @@ public:
     async::Channel<PlaybackPositionAnchor> playbackPositionAnchorChanged() const override;
 
     // Export
-    async::Promise<Ret> saveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format) override;
+    async::Promise<RetVal<SoundTrackResult> > saveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format) override;
     //! NOTE See IAudioContext::saveSoundTracks()
-    async::Promise<Ret> saveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
+    async::Promise<RetVal<SoundTrackResult> > saveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
                                         const SoundTracksExportOptions& options) override;
     SaveSoundTrackProgress saveSoundTrackProgressChanged() const override;
     void abortSavingAllSoundTracks() override;
@@ -185,9 +185,9 @@ private:
     void listenInputProcessing(std::function<void(const Ret&)> completed);
     bool hasPendingChunks(const TrackId id) const;
     size_t tracksBeingProcessedCount() const;
-    Ret doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format);
+    RetVal<SoundTrackResult> doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format);
     //! NOTE Runs the parallel export once the aux copies are ready (see saveSoundTracks())
-    Ret doSaveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format, const SoundTracksExportOptions& options);
+    RetVal<SoundTrackResult> doSaveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format, const SoundTracksExportOptions& options);
 
     // Parallel (multi-file) export
     //! NOTE Every target needs a device and tracks, each listed at most once

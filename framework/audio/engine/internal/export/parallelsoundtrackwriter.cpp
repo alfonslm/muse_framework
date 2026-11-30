@@ -37,6 +37,7 @@
 #include "global/types/number.h"
 #include "audio/common/audioerrors.h"
 
+#include "../dsp/audiomathutils.h"
 #include "../nodes/audiosourcenode.h"
 
 #include "encoderfactory.h"
@@ -377,6 +378,17 @@ async::Channel<size_t, int> ParallelSoundTrackWriter::fileProgressChanged() cons
     return m_fileProgressChanged;
 }
 
+//! FontDaw: the peak of each file, in the order of the files given to the constructor.
+std::vector<float> ParallelSoundTrackWriter::peaks() const
+{
+    std::vector<float> result;
+    result.reserve(m_files.size());
+    for (const auto& file : m_files) {
+        result.push_back(file->peak);
+    }
+    return result;
+}
+
 //! Progress of each file in percent, in the order of the files given to the constructor.
 std::vector<int> ParallelSoundTrackWriter::filesProgress() const
 {
@@ -570,6 +582,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
     }
 
     // Phase 2: actual audio data, mixed like Mixer::process()
+    float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
     for (samples_t dataFrame = 0; dataFrame < m_dataSamples; dataFrame += renderStep) {
         if (m_isAborted) {
             return true;
@@ -618,6 +631,8 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
 
         processAuxChannels(auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data());
 
+        dsp::updatePeak(peak, mixBuffer.data(), chunkSize);
+
         // encode() returns the number of bytes written; 0 means it failed
         if (file->encoder->encode(chunk, mixBuffer.data()) == 0) {
             LOGE() << "Failed to encode";
@@ -625,6 +640,10 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         }
 
         file->framesWritten += chunk;
+    }
+
+    if (file) {
+        file->peak = peak;
     }
 
     // Phase 3: trailing silence
@@ -675,6 +694,8 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
         return false;
     }
 
+    float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
+
     for (samples_t dataFrame = 0; dataFrame < m_dataSamples; dataFrame += renderStep) {
         if (m_isAborted) {
             return true;
@@ -700,6 +721,8 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
 
         processAuxChannels(file.auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data());
 
+        dsp::updatePeak(peak, mixBuffer.data(), chunkSize);
+
         if (file.encoder->encode(chunk, mixBuffer.data()) == 0) {
             LOGE() << "Failed to encode";
             return false;
@@ -707,6 +730,8 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
 
         file.framesWritten += chunk;
     }
+
+    file.peak = peak;
 
     //! NOTE The accumulated audio isn't needed anymore
     acc.dry = std::vector<float>();

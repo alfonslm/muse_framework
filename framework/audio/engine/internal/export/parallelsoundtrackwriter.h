@@ -99,6 +99,10 @@ public:
     //! NOTE Overall progress of write(), in percent
     Progress progress();
 
+    //! FontDaw: sample peak of each file's mix before encoding, in the order of the files given to
+    //! the constructor. Valid after write() returned successfully
+    std::vector<float> peaks() const;
+
     //! NOTE Per file, in the order of the files given to the constructor: [0; 100]
     std::vector<int> filesProgress() const;
 
@@ -119,6 +123,9 @@ private:
         std::unique_ptr<Accumulator> accumulator;  // combined files only
         std::atomic<samples_t> framesWritten = 0;
         int weight = 0;
+        //! FontDaw: sample peak of the file's mix. Written by the one thread that encodes the file
+        //! (a plain member, no atomics); read by peaks() only after the workers are joined
+        float peak = 0.f;
     };
 
     struct RenderJob {

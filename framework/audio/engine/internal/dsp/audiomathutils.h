@@ -62,6 +62,22 @@ inline void multiplySamples(float* buffer, const audioch_t& audioChannelsCount,
     }
 }
 
+//! FontDaw: raises peak to the highest absolute sample in buffer; a non-finite sample sets it to +infinity
+inline void updatePeak(float& peak, const float* buffer, size_t count)
+{
+    for (size_t i = 0; i < count; ++i) {
+        const float s = buffer[i];
+        if (!std::isfinite(s)) {
+            peak = std::numeric_limits<float>::infinity();
+            return;
+        }
+        const float a = std::fabs(s);
+        if (a > peak) {
+            peak = a;
+        }
+    }
+}
+
 template<typename T>
 constexpr T convertFloatSamples(const float value, const int bits)
 {

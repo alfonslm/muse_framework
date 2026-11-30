@@ -918,16 +918,16 @@ async::Channel<PlaybackPositionAnchor> AudioContext::playbackPositionAnchorChang
 }
 
 // Export
-async::Promise<Ret> AudioContext::saveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
+async::Promise<RetVal<SoundTrackResult> > AudioContext::saveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
 {
-    return async::make_promise<Ret>([this, &dstDevice, format](auto resolve, auto) {
+    return async::make_promise<RetVal<SoundTrackResult> >([this, &dstDevice, format](auto resolve, auto) {
         ONLY_AUDIO_ENGINE_THREAD;
 
 #ifdef MUSE_MODULE_AUDIO_EXPORT
         //! NOTE The engine keeps handling requests while an export waits (e.g. for online sounds),
         //! so a second export could start meanwhile; it would share this one's state
         if (m_isSavingSoundTracks) {
-            return resolve(make_ret(Err::ExportInProgress, "another export is in progress"));
+            return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::ExportInProgress, "another export is in progress")));
         }
         m_isSavingSoundTracks = true;
 
@@ -947,18 +947,19 @@ async::Promise<Ret> AudioContext::saveSoundTrack(io::IODevice& dstDevice, const 
         configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(false);
 
         listenInputProcessing([this, &dstDevice, format, lazyProcessingWasEnabled, resolve](Ret ret) {
+            RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
             if (ret) {
-                ret = doSaveSoundTrack(dstDevice, format);
+                result = doSaveSoundTrack(dstDevice, format);
             }
 
             configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(lazyProcessingWasEnabled);
             m_isSavingSoundTracks = false;
-            (void)resolve(ret);
+            (void)resolve(result);
         });
 
-        return async::Promise<Ret>::dummy_result();
+        return async::Promise<RetVal<SoundTrackResult> >::dummy_result();
 #else
-        return resolve(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
+        return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled")));
 #endif
     });
 }
@@ -966,16 +967,16 @@ async::Promise<Ret> AudioContext::saveSoundTrack(io::IODevice& dstDevice, const 
 //! Renders several files at the same time (see export/README.md): waits for online sounds,
 //! validates the targets, prepares the effect copies, then runs the parallel export.
 //! Only one export can run at a time.
-async::Promise<Ret> AudioContext::saveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
-                                                  const SoundTracksExportOptions& options)
+async::Promise<RetVal<SoundTrackResult> > AudioContext::saveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
+                                                                          const SoundTracksExportOptions& options)
 {
-    return async::make_promise<Ret>([this, targets, format, options](auto resolve, auto) {
+    return async::make_promise<RetVal<SoundTrackResult> >([this, targets, format, options](auto resolve, auto) {
         ONLY_AUDIO_ENGINE_THREAD;
 
 #ifdef MUSE_MODULE_AUDIO_EXPORT
         //! NOTE See saveSoundTrack(): one export at a time
         if (m_isSavingSoundTracks) {
-            return resolve(make_ret(Err::ExportInProgress, "another export is in progress"));
+            return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::ExportInProgress, "another export is in progress")));
         }
         m_isSavingSoundTracks = true;
 
@@ -995,10 +996,10 @@ async::Promise<Ret> AudioContext::saveSoundTracks(const SoundTrackTargetList& ta
         configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(false);
 
         listenInputProcessing([this, targets, format, options, lazyProcessingWasEnabled, resolve](Ret ret) {
-            auto finish = [this, lazyProcessingWasEnabled, resolve](const Ret& ret) {
+            auto finish = [this, lazyProcessingWasEnabled, resolve](const RetVal<SoundTrackResult>& result) {
                 configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(lazyProcessingWasEnabled);
                 m_isSavingSoundTracks = false;
-                (void)resolve(ret);
+                (void)resolve(result);
             };
 
             if (ret) {
@@ -1006,28 +1007,29 @@ async::Promise<Ret> AudioContext::saveSoundTracks(const SoundTrackTargetList& ta
             }
 
             if (!ret) {
-                finish(ret);
+                finish(RetVal<SoundTrackResult>::make_ret(ret));
                 return;
             }
 
             //! NOTE Every worker needs its own copy of the aux channels, and VST copies finish
             //! loading asynchronously (on the main thread), so wait for them before rendering
             prepareExportAuxCopies(targets, exportWorkerCount(targets), [this, targets, format, options, finish](Ret ret) {
+                RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
                 if (ret) {
-                    ret = doSaveSoundTracks(targets, format, options);
+                    result = doSaveSoundTracks(targets, format, options);
                 }
 
                 releaseExportAuxCopies();
-                finish(ret);
+                finish(result);
             });
         });
 
-        return async::Promise<Ret>::dummy_result();
+        return async::Promise<RetVal<SoundTrackResult> >::dummy_result();
 #else
         UNUSED(targets);
         UNUSED(format);
         UNUSED(options);
-        return resolve(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
+        return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled")));
 #endif
     });
 }
@@ -1127,7 +1129,7 @@ void AudioContext::listenInputProcessing(std::function<void(const Ret&)> complet
 #endif
 }
 
-Ret AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
+RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
 {
 #ifdef MUSE_MODULE_AUDIO_EXPORT
     using namespace muse::audio::soundtrack;
@@ -1167,16 +1169,21 @@ Ret AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackForm
 
     m_saveSoundTracksProgress.aborted.disconnect(this);
 
-    return ret;
+    //! FontDaw: the peak is reported only for a successful export
+    RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
+    if (ret) {
+        result.val.peaks = { writer->peak() };
+    }
+    return result;
 #else
-    return make_ret(Err::DisabledAudioExport, "audio export is disabled");
+    return RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
 #endif
 }
 
 //! Builds the writer's track and file lists from the targets (each track once) and runs it
 //! inside execOperation, like the single-file export.
-Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
-                                    const SoundTracksExportOptions& options)
+RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
+                                                         const SoundTracksExportOptions& options)
 {
 #ifdef MUSE_MODULE_AUDIO_EXPORT
     using namespace muse::audio::soundtrack;
@@ -1218,7 +1225,7 @@ Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const S
             if (it == trackIndexById.end()) {
                 const Track* t = track(trackId);
                 IF_ASSERT_FAILED(t && t->chain) {
-                    return make_ret(Err::InvalidTrackId);
+                    return RetVal<SoundTrackResult>::make_ret(make_ret(Err::InvalidTrackId));
                 }
 
                 ParallelSoundTrackWriter::Track writerTrack;
@@ -1286,12 +1293,17 @@ Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const S
 
     m_saveSoundTracksProgress.aborted.disconnect(this);
 
-    return ret;
+    //! FontDaw: the peaks are reported only for a successful export
+    RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
+    if (ret) {
+        result.val.peaks = writer->peaks();
+    }
+    return result;
 #else
     UNUSED(targets);
     UNUSED(format);
     UNUSED(options);
-    return make_ret(Err::DisabledAudioExport, "audio export is disabled");
+    return RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
 #endif
 }
 

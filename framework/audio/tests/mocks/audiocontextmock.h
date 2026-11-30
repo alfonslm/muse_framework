@@ -100,10 +100,10 @@ public:
     MOCK_METHOD(void, setMusicalTimeMap, (MusicalTimeMap), (override));
     MOCK_METHOD(PlaybackPositionAnchor, playbackPositionAnchor, (), (const, override));
     MOCK_METHOD(async::Channel<PlaybackPositionAnchor>, playbackPositionAnchorChanged, (), (const, override));
-    MOCK_METHOD(async::Promise<Ret>, saveSoundTracks, (const SoundTrackTargetList&, const SoundTrackFormat&,
-                                                      const SoundTracksExportOptions&), (override));
+    MOCK_METHOD(async::Promise<RetVal<SoundTrackResult> >, saveSoundTracks, (const SoundTrackTargetList&, const SoundTrackFormat&,
+                                                                               const SoundTracksExportOptions&), (override));
 
-    MOCK_METHOD(async::Promise<Ret>, saveSoundTrack, (io::IODevice&, const SoundTrackFormat&), (override));
+    MOCK_METHOD(async::Promise<RetVal<SoundTrackResult> >, saveSoundTrack, (io::IODevice&, const SoundTrackFormat&), (override));
     MOCK_METHOD(SaveSoundTrackProgress, saveSoundTrackProgressChanged, (), (const, override));
     MOCK_METHOD(void, abortSavingAllSoundTracks, (), (override));
 };
