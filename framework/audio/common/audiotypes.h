@@ -128,7 +128,8 @@ enum class AudioSampleFormat {
     Undefined = 0,
     Int16,
     Int24,
-    Float32
+    Float32,
+    Int32 //! FontDaw: appended, saved settings store the integer values
 };
 
 struct SoundTrackFormat {

@@ -23,6 +23,8 @@
 #ifndef MUSE_AUDIO_AUDIOMATHUTILS_H
 #define MUSE_AUDIO_AUDIOMATHUTILS_H
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <limits>
 
@@ -64,6 +66,11 @@ template<typename T>
 constexpr T convertFloatSamples(const float value, const int bits)
 {
     const int64_t max_val = (1LL << (bits - 1)) - 1LL;
+    if (bits > 24) {
+        //! FontDaw: a float cannot hold 2^31 - 1, so full scale would round to 2^31 and overflow int32
+        const double clamped = std::clamp(static_cast<double>(value), -1.0, 1.0);
+        return static_cast<T>(std::llround(clamped * static_cast<double>(max_val)));
+    }
     const float clampedValue = std::clamp(value, -1.0f, 1.0f);
     const float scaledValue = clampedValue * max_val;
     return static_cast<T>(std::round(scaledValue));
