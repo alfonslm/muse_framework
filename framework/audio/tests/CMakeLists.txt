@@ -52,6 +52,7 @@ if (MUSE_MODULE_AUDIO_EXPORT)
     list(APPEND MODULE_TEST_SRC
         ${CMAKE_CURRENT_LIST_DIR}/wavencoder_tests.cpp
         ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/exportmasterchain_tests.cpp
         )
 endif()
 
@@ -59,6 +60,10 @@ set(MODULE_TEST_LINK
     muse_audio
     muse_audio_codecs # the clip decoders, a library of their own (engine/internal/codecs)
 )
+
+# FontDaw (FD-218): exportmasterchain_tests builds a real AudioContext, whose headers include
+# others relative to framework/audio, as the engine itself does (engine/CMakeLists.txt)
+set(MODULE_TEST_INCLUDE ${CMAKE_CURRENT_LIST_DIR}/..)
 
 set(MODULE_TEST_DATA_ROOT ${CMAKE_CURRENT_LIST_DIR})
 

@@ -1,0 +1,406 @@
+/*
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * FontDaw
+ * The notation-first DAW
+ *
+ * Copyright (C) 2026 FontDaw contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License version 3 as
+ * published by the Free Software Foundation.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+//! FontDaw (FD-218): does the audio export go through the master's effects and fader?
+//!
+//! A real AudioContext with one audio clip track (a constant 0.5 in both channels) is exported to
+//! a 32-bit float WAV, through the single-file path (saveSoundTrack) and the multi-file path
+//! (saveSoundTracks). The file is decoded and the level it settles at is compared with the level
+//! the master fader or effect should give.
+//!
+//! The tests named DISABLED_* state what the export should do and fail on the code as it is (the
+//! master chain is left out of both paths). They are disabled so that the suite stays green while
+//! the bug is open; run them with --gtest_also_run_disabled_tests to see the failure. The fix
+//! removes the prefix.
+
+#include <gtest/gtest.h>
+#include <gmock/gmock.h>
+
+#include <cmath>
+#include <memory>
+#include <vector>
+
+#include "global/async/processevents.h"
+#include "global/io/buffer.h"
+
+#include "audio/common/audiosanitizer.h"
+#include "audio/common/audiotypes.h"
+#include "audio/engine/iaudioengineconfiguration.h"
+#include "audio/engine/ifxprocessor.h"
+#include "audio/engine/internal/audiocontext.h"
+#include "audio/engine/internal/iaudiofactory.h"
+#include "audio/engine/internal/iexecoperation.h"
+#include "audio/engine/internal/codecs/audiodecoder.h"
+#include "audio/engine/internal/nodes/fxchain.h"
+
+#include "mocks/rpcchannelmock.h"
+#include "wavtestutils.h"
+
+using namespace muse;
+using namespace muse::audio;
+using namespace muse::audio::engine;
+
+namespace {
+constexpr sample_rate_t SAMPLE_RATE = 48000;
+constexpr float SOURCE_LEVEL = 0.5f;
+constexpr float MASTER_FX_GAIN = 0.5f; // what the test master effect does: -6 dB
+const secs_t DURATION = 0.1;
+
+//! A master effect with a known result: it multiplies by MASTER_FX_GAIN
+class HalfGainFx : public IFxProcessor
+{
+public:
+    explicit HalfGainFx(const AudioFxParams& params)
+        : m_params(params) {}
+
+    AudioFxType type() const override { return AudioFxType::MuseFx; }
+    std::string name() const override { return "HalfGainFx"; }
+    const AudioFxParams& params() const override { return m_params; }
+    async::Channel<AudioFxParams> paramsChanged() const override { return m_paramsChanged; }
+    void setOutputSpec(const OutputSpec&) override {}
+    bool active() const override { return m_params.active; }
+    void setActive(bool active) override { m_params.active = active; }
+    void setMode(const ProcessMode) override {}
+    bool shouldProcessDuringSilence() const override { return false; }
+
+    void process(float* buffer, samples_t sampleCount, samples_t) override
+    {
+        // sampleCount is per channel; the test runs in stereo
+        for (samples_t i = 0; i < sampleCount * 2; ++i) {
+            buffer[i] *= MASTER_FX_GAIN;
+        }
+    }
+
+private:
+    AudioFxParams m_params;
+    async::Channel<AudioFxParams> m_paramsChanged;
+};
+
+//! Only what AudioContext needs for clip tracks and effects; the master's effect is HalfGainFx
+class FakeAudioFactory : public IAudioFactory
+{
+public:
+    AudioResourceMetaList availableInputResources() const override { return {}; }
+    SoundPresetList availableSoundPresets(const AudioResourceMeta&) const override { return {}; }
+    AudioResourceMetaList availableOutputResources() const override { return {}; }
+
+    RetVal<synth::ISynthesizerPtr> makeSynth(const TrackId, const AudioInputParams&, const PlaybackSetupData&) const override
+    {
+        return RetVal<synth::ISynthesizerPtr>::make_ret(Ret::Code::NotSupported);
+    }
+
+    RetVal<synth::ISynthesizerPtr> makeDefaultSynth(const TrackId) const override
+    {
+        return RetVal<synth::ISynthesizerPtr>::make_ret(Ret::Code::NotSupported);
+    }
+
+    void clearSynthSources() override {}
+
+    RetVal<AudioSourceNodePtr> makeEventSource(const TrackId, const mpe::PlaybackData&, const AudioInputParams&,
+                                               const std::function<void()>) const override
+    {
+        return RetVal<AudioSourceNodePtr>::make_ret(Ret::Code::NotSupported);
+    }
+
+    FxChainPtr makeMasterFxChain(const AudioFxChain& fxChain) const override
+    {
+        return makeTrackFxChain(MASTER_TRACK_ID, fxChain);
+    }
+
+    FxChainPtr makeTrackFxChain(const TrackId trackId, const AudioFxChain& fxChain) const override
+    {
+        std::vector<IFxProcessorPtr> fxList;
+        if (trackId == MASTER_TRACK_ID) {
+            for (const auto& fx : fxChain) {
+                fxList.push_back(std::make_shared<HalfGainFx>(fx.second));
+            }
+        }
+
+        FxChainPtr chain = std::make_shared<FxChain>();
+        chain->setFxList(fxList);
+        chain->setFxChainSpec(fxChain);
+        return chain;
+    }
+
+    FxChainPtr makeFxChainCopy(const TrackId copyId, const AudioFxChain& fxChain) const override
+    {
+        return makeTrackFxChain(copyId, fxChain);
+    }
+
+    void releaseFxChainCopy(const TrackId, const AudioFxChain&) const override {}
+    void clearAllFx() override {}
+};
+
+class FakeEngineConfiguration : public IAudioEngineConfiguration
+{
+public:
+    void setConfig(const AudioEngineConfig&) override {}
+    bool autoProcessOnlineSoundsInBackground() const override { return false; }
+    async::Channel<bool> autoProcessOnlineSoundsInBackgroundChanged() const override { return {}; }
+    bool isLazyProcessingOfOnlineSoundsEnabled() const override { return m_lazy; }
+    void setIsLazyProcessingOfOnlineSoundsEnabled(bool enabled) override { m_lazy = enabled; }
+    async::Channel<bool> isLazyProcessingOfOnlineSoundsEnabledChanged() const override { return {}; }
+    bool useSoundFontLowPassFilter() const override { return false; }
+    async::Channel<bool> useSoundFontLowPassFilterChanged() const override { return {}; }
+    AudioInputParams defaultAudioInputParams() const override { return {}; }
+
+private:
+    bool m_lazy = false;
+};
+
+//! Runs an operation at once, marked as an operation, as the engine does (the sanitizer checks it)
+class ImmediateExecOperation : public IExecOperation
+{
+public:
+    void execOperation(OperationType type, const Operation& func) override
+    {
+        //! NOTE The type is not stored, so the previous one is restored as Quick (see SetUp)
+        AudioSanitizer::setOperationType(type);
+        func();
+        AudioSanitizer::setOperationType(OperationType::QuickOperation);
+    }
+};
+
+AudioFxChain masterFxChain()
+{
+    AudioFxParams fx;
+    fx.resourceMeta.id = "HalfGainFx";
+    fx.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
+    fx.chainOrder = 0;
+    fx.active = true;
+    return { { 0, fx } };
+}
+
+SoundTrackFormat floatWav()
+{
+    SoundTrackFormat format;
+    format.type = SoundTrackType::WAV;
+    format.outputSpec.sampleRate = SAMPLE_RATE;
+    format.outputSpec.audioChannelCount = 2;
+    format.outputSpec.samplesPerChannel = 512;
+    format.sampleFormat = AudioSampleFormat::Float32;
+    return format;
+}
+
+//! What an export wrote, read back from the file, and the peak the export reported
+struct Exported {
+    //! The level the file settles at: the last sample. Faders move smoothly to a new value
+    //! (AutomationControlNode), so the first samples after a change still have the old gain
+    float level = -1.f;
+    //! The largest absolute sample in the file
+    float peak = -1.f;
+    //! The peak the export reported for the clip warning (#438)
+    float reported = -1.f;
+};
+
+Exported readBack(io::Buffer& file, const RetVal<SoundTrackResult>& result)
+{
+    Exported e;
+    EXPECT_TRUE(result.ret) << result.ret.toString();
+    e.reported = result.val.peaks.empty() ? -1.f : result.val.peaks.front();
+
+    const ByteArray& data = file.data();
+    RetVal<codec::IAudioDecoderPtr> decoder = codec::makeDecoder(data.constData(), data.size());
+    EXPECT_TRUE(decoder.ret) << decoder.ret.toString();
+    if (!decoder.ret) {
+        return e;
+    }
+
+    RetVal<codec::PcmAudio> audio = codec::decodeAll(*decoder.val);
+    EXPECT_TRUE(audio.ret) << audio.ret.toString();
+    EXPECT_FALSE(audio.val.samples.empty());
+    if (audio.val.samples.empty()) {
+        return e;
+    }
+
+    e.level = std::abs(audio.val.samples.back());
+    e.peak = 0.f;
+    for (float s : audio.val.samples) {
+        e.peak = std::max(e.peak, std::abs(s));
+    }
+    return e;
+}
+
+float dbToGain(float db)
+{
+    return std::pow(10.f, db / 20.f);
+}
+}
+
+class Audio_ExportMasterChainTests : public ::testing::Test
+{
+protected:
+    void SetUp() override
+    {
+        m_rpcChannel = std::make_shared<::testing::NiceMock<rpc::RpcChannelMock> >();
+        modularity::globalIoc()->registerExport<rpc::IRpcChannel>("utests", m_rpcChannel);
+        modularity::globalIoc()->registerExport<IAudioFactory>("utests", std::make_shared<FakeAudioFactory>());
+        modularity::globalIoc()->registerExport<IAudioEngineConfiguration>("utests", std::make_shared<FakeEngineConfiguration>());
+
+        //! NOTE The engine runs every command it receives as an operation; the test's calls are such commands
+        AudioSanitizer::setOperationType(OperationType::QuickOperation);
+
+        m_context = std::make_shared<AudioContext>(0, &m_execOperation);
+        ASSERT_TRUE(m_context->init());
+        m_context->setOutputSpec(OutputSpec { SAMPLE_RATE, 512, 2 });
+
+        // One second of a constant SOURCE_LEVEL in both channels; the export renders DURATION of it
+        const std::vector<double> samples(SAMPLE_RATE * 2, SOURCE_LEVEL);
+        const std::vector<uint8_t> wav = tests::makeWav(SAMPLE_RATE, 2, 32, true, samples);
+        io::Buffer wavDevice(wav.data(), wav.size());
+        ASSERT_TRUE(wavDevice.open(io::IODevice::ReadOnly));
+
+        auto added = m_context->addTrack("clip", &wavDevice, TrackParams {});
+        ASSERT_TRUE(added.ret) << added.ret.toString();
+        m_trackId = added.val1;
+
+        m_context->setDuration(DURATION);
+    }
+
+    void TearDown() override
+    {
+        m_context->deinit();
+        m_context.reset();
+        AudioSanitizer::setOperationType(OperationType::Undefined);
+
+        modularity::globalIoc()->unregister<IAudioEngineConfiguration>("utests");
+        modularity::globalIoc()->unregister<IAudioFactory>("utests");
+        modularity::globalIoc()->unregister<rpc::IRpcChannel>("utests");
+    }
+
+    void setVolume(TrackId trackId, float db)
+    {
+        ControlParams control = m_context->params(trackId).val.control;
+        control.volume = volume_db_t::make(db);
+        m_context->setControlParams(trackId, control);
+    }
+
+    //! The file the single-file export writes
+    Exported exportSingleFile()
+    {
+        io::Buffer file;
+        EXPECT_TRUE(file.open(io::IODevice::ReadWrite));
+
+        RetVal<SoundTrackResult> result;
+        result.ret = make_ret(Ret::Code::UnknownError);
+        m_context->saveSoundTrack(file, floatWav()).onResolve(nullptr, [&result](const RetVal<SoundTrackResult>& r) {
+            result = r;
+        });
+        async::processMessages();
+
+        return readBack(file, result);
+    }
+
+    //! The same for the multi-file export, with one file holding the one track
+    Exported exportMultiFile()
+    {
+        io::Buffer file;
+        EXPECT_TRUE(file.open(io::IODevice::ReadWrite));
+
+        SoundTrackTarget target;
+        target.trackIds = { m_trackId };
+        target.dstDevice = &file;
+
+        RetVal<SoundTrackResult> result;
+        result.ret = make_ret(Ret::Code::UnknownError);
+        m_context->saveSoundTracks({ target }, floatWav(), SoundTracksExportOptions {})
+        .onResolve(nullptr, [&result](const RetVal<SoundTrackResult>& r) {
+            result = r;
+        });
+        async::processMessages();
+
+        return readBack(file, result);
+    }
+
+    std::shared_ptr<rpc::RpcChannelMock> m_rpcChannel;
+    ImmediateExecOperation m_execOperation;
+    std::shared_ptr<AudioContext> m_context;
+    TrackId m_trackId = INVALID_TRACK_ID;
+};
+
+//! The harness itself: a track's fader is in both exports, and the reported peak is the file's
+TEST_F(Audio_ExportMasterChainTests, TrackFaderIsInTheExport)
+{
+    const Exported single = exportSingleFile();
+    const Exported multi = exportMultiFile();
+    EXPECT_NEAR(single.level, SOURCE_LEVEL, 1e-4f);
+    EXPECT_NEAR(multi.level, SOURCE_LEVEL, 1e-4f);
+    EXPECT_NEAR(single.reported, single.peak, 1e-6f);
+    EXPECT_NEAR(multi.reported, multi.peak, 1e-6f);
+
+    setVolume(m_trackId, -12.f);
+
+    EXPECT_NEAR(exportSingleFile().level, SOURCE_LEVEL * dbToGain(-12.f), 1e-4f);
+    EXPECT_NEAR(exportMultiFile().level, SOURCE_LEVEL * dbToGain(-12.f), 1e-4f);
+}
+
+//! The master fader at -12 dB lowers the export by 12 dB
+TEST_F(Audio_ExportMasterChainTests, DISABLED_SingleFileExportAppliesTheMasterFader)
+{
+    setVolume(MASTER_TRACK_ID, -12.f);
+    EXPECT_NEAR(exportSingleFile().level, SOURCE_LEVEL * dbToGain(-12.f), 1e-4f);
+}
+
+TEST_F(Audio_ExportMasterChainTests, DISABLED_MultiFileExportAppliesTheMasterFader)
+{
+    setVolume(MASTER_TRACK_ID, -12.f);
+    EXPECT_NEAR(exportMultiFile().level, SOURCE_LEVEL * dbToGain(-12.f), 1e-4f);
+}
+
+//! A master effect is in the export, and the clip warning's peak is measured after it.
+//! (The test effect is an instant gain, so the file's peak is a clean check of the reported one.)
+TEST_F(Audio_ExportMasterChainTests, DISABLED_SingleFileExportAppliesTheMasterEffects)
+{
+    m_context->setFxChainParams(MASTER_TRACK_ID, masterFxChain());
+
+    const Exported e = exportSingleFile();
+    EXPECT_NEAR(e.level, SOURCE_LEVEL * MASTER_FX_GAIN, 1e-4f);
+    EXPECT_NEAR(e.peak, SOURCE_LEVEL * MASTER_FX_GAIN, 1e-4f);
+    EXPECT_NEAR(e.reported, e.peak, 1e-6f);
+}
+
+TEST_F(Audio_ExportMasterChainTests, DISABLED_MultiFileExportAppliesTheMasterEffects)
+{
+    m_context->setFxChainParams(MASTER_TRACK_ID, masterFxChain());
+
+    const Exported e = exportMultiFile();
+    EXPECT_NEAR(e.level, SOURCE_LEVEL * MASTER_FX_GAIN, 1e-4f);
+    EXPECT_NEAR(e.peak, SOURCE_LEVEL * MASTER_FX_GAIN, 1e-4f);
+    EXPECT_NEAR(e.reported, e.peak, 1e-6f);
+}
+
+//! Mastering mode's 0 dBFS clamp stays out of the export (FD-216): float headroom is kept, and the
+//! clip warning sees it. Passes today and must keep passing after the fix.
+TEST_F(Audio_ExportMasterChainTests, MasteringClampIsNotInTheExport)
+{
+    setVolume(m_trackId, 12.f); // 0.5 at +12 dB is about 2.0: above full scale
+
+    ControlParams master = m_context->params(MASTER_TRACK_ID).val.control;
+    master.clipAtFullScale = true;
+    m_context->setControlParams(MASTER_TRACK_ID, master);
+
+    const Exported single = exportSingleFile();
+    const Exported multi = exportMultiFile();
+    EXPECT_NEAR(single.level, SOURCE_LEVEL * dbToGain(12.f), 1e-3f);
+    EXPECT_NEAR(multi.level, SOURCE_LEVEL * dbToGain(12.f), 1e-3f);
+    EXPECT_GT(single.reported, 1.f);
+    EXPECT_GT(multi.reported, 1.f);
+}
