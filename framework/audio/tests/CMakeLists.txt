@@ -34,8 +34,6 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/audioresourcetypes_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/wavtestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/wavdecoder_tests.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/wavencoder_tests.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiodecoder_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/clipaudionode_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/musicaltimemap_tests.cpp
@@ -46,6 +44,14 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/enginerpccontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/playback_tests.cpp
 )
+
+# FontDaw: these test the WAV encoder and the sound track writer, which are built only with audio export
+if (MUSE_MODULE_AUDIO_EXPORT)
+    list(APPEND MODULE_TEST_SRC
+        ${CMAKE_CURRENT_LIST_DIR}/wavencoder_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
+        )
+endif()
 
 set(MODULE_TEST_LINK
     muse_audio
