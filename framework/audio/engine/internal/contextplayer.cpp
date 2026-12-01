@@ -111,9 +111,11 @@ void ContextPlayer::forward(const TimePosition& delta)
     if (anchor.presentationTimeNs == PlaybackPositionAnchor::IMMEDIATE) {
         anchor.presentationTimeNs = steadyClockNowNs();
     }
-    // TODO(FontDaw FD-232 PDC) Playhead: the block is heard plan.total frames later than the driver says, so add
-    // m_compensationLatency (set inside the plan's QuickOperation) converted to ns. The estimator
-    // treats a change of it as an offset jump and follows it.
+    //! FontDaw (FD-232): the delay compensation delays what is heard by its total, on top of the output latency
+    const samples_t compensation = m_compensationLatency.load(std::memory_order_relaxed);
+    if (compensation > 0 && delta.sampleRate() > 0) {
+        anchor.presentationTimeNs += static_cast<int64_t>(static_cast<double>(compensation) * 1e9 / delta.sampleRate());
+    }
     anchor.epoch = m_anchorEpoch.load(std::memory_order_relaxed);
     m_anchorChanged.send(anchor);
 }
@@ -498,4 +500,11 @@ Channel<PlaybackPositionAnchor> ContextPlayer::playbackPositionAnchorChanged() c
 {
     ONLY_AUDIO_ENGINE_THREAD;
     return m_anchorChanged;
+}
+
+//! FontDaw (FD-232): the total delay of the plugin delay compensation, in frames, added to the time each
+//! block is heard. Set by the context with the plan
+void ContextPlayer::setCompensationLatency(samples_t frames)
+{
+    m_compensationLatency.store(frames, std::memory_order_relaxed);
 }

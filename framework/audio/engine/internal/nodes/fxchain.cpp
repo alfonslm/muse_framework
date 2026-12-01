@@ -130,9 +130,6 @@ void FxChain::doSelfProcess(float* buffer, samples_t samplesPerChannel)
     }
 }
 
-// TODO(FontDaw FD-232 PDC) `bool takeLatencyChanged()`: asks every processor (polled by AudioContext from the
-// engine worker loop), and `restartForLatencyChange()` on those that asked. No notifications: a
-// flag set on the audio thread must never send.
 void FxChain::updateShouldProcessDuringSilence()
 {
     bool shouldProcessDuringSilence = false;
@@ -183,6 +180,42 @@ void FxChain::resetState()
     for (auto& node : m_nodes) {
         if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
             fx->resetState();
+        }
+    }
+}
+
+void FxChain::prepareBypassLines(samples_t maxBlockFrames)
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->prepareBypassLine(maxBlockFrames);
+        }
+    }
+}
+
+void FxChain::applyBypassLines()
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->applyBypassLine();
+        }
+    }
+}
+
+void FxChain::collectGarbage()
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->collectGarbage();
+        }
+    }
+}
+
+void FxChain::clearBypassLines()
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->clearBypassLine();
         }
     }
 }

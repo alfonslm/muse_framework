@@ -72,6 +72,18 @@ public:
     virtual void clearCache() = 0;
 
     virtual samples_t process(float* buffer, samples_t samplesPerChannel) = 0;
+
+    //! FontDaw (FD-232): plugin delay compensation.
+    //! The delay, in frames, that this synthesizer adds to the signal. Read on the engine thread only.
+    virtual samples_t latencySamples() const { return 0; }
+
+    //! FontDaw (FD-232): true while the synthesizer asks to be restarted because its latency changed
+    //! (VST3 kLatencyChanged). Polled by the engine; never sends anything, so it is safe to set from any thread.
+    virtual bool latencyRestartRequested() const { return false; }
+
+    //! FontDaw (FD-232): deactivates and reactivates, then reads the latency again (the VST3 sequence for
+    //! kLatencyChanged) and clears the request. Called inside an engine operation, while nothing is processing.
+    virtual void restartForLatencyChange() {}
 };
 
 using ISynthesizerPtr = std::shared_ptr<ISynthesizer>;

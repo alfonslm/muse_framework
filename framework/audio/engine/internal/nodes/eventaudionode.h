@@ -62,6 +62,11 @@ public:
 
     void clearCache() override;
 
+    //! FontDaw (FD-232): the instrument's latency (a VST instrument's own; built-in synths 0)
+    samples_t latencySamples() const override;
+    bool latencyRestartRequested() const override;
+    void restartForLatencyChange() override;
+
 private:
     struct SynthCtx
     {
@@ -85,8 +90,6 @@ private:
     TrackId m_trackId = -1;
     mpe::PlaybackData m_playbackData;
     synth::ISynthesizerPtr m_synth = nullptr;
-    // TODO(FontDaw FD-232 PDC) Instrument latency: latencySamples() override returning the synth's (a VST
-    // instrument's getLatencySamples, built-in synths 0), so the TrackChain sum includes it.
     PlayheadPositionPtr m_playheadPosition = nullptr;
     AudioInputParams m_params;
     async::Channel<AudioInputParams> m_paramsChanges;

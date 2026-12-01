@@ -54,6 +54,10 @@ public:
     //! FontDaw: sample peak of the audio data written by the last write() (phase 2 only)
     float peak() const { return m_peak; }
 
+    //! FontDaw (FD-232): the delay compensation's total. The writer renders this many frames more and drops
+    //! them from the start, so the file starts at time 0 and its end is kept
+    void setLatencyTrim(samples_t frames) { m_latencyTrim = frames; }
+
 private:
     Ret writeStreaming();
 
@@ -66,6 +70,7 @@ private:
     samples_t m_leadingSilenceSamples = 0;
     samples_t m_dataSamples = 0;
     samples_t m_totalSamples = 0;
+    samples_t m_latencyTrim = 0; //!< FontDaw (FD-232)
 
     encode::AbstractAudioEncoderPtr m_encoderPtr;
 

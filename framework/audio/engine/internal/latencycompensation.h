@@ -20,9 +20,6 @@
  */
 #pragma once
 
-// TODO(FontDaw FD-232 PDC) Skeleton of the compensation plan (feature #72, FD-232). Declarations only:
-// nothing includes this file yet. Design: app repository, docs/fontdaw/design/delay-compensation/.
-
 #include <map>
 
 #include "audio/common/audiotypes.h"
@@ -39,6 +36,8 @@ struct PathLatencies {
     std::map<TrackId, samples_t> auxes;  // aux channels (their own fx chain only)
     samples_t master = 0;                // the master FX CHAIN only, never the master TrackChain, whose
                                          // source is the mixer (that would report mixerLatency back)
+
+    bool operator==(const PathLatencies& other) const = default;
 };
 
 //! What the mixer, the player and the export do with those latencies. A pure value, computed on the

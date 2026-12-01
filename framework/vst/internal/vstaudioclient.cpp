@@ -636,18 +636,18 @@ void VstAudioClient::updateProcessSetup()
         traceProcessSetup(setup);
     }
 
-    // TODO(FontDaw FD-232 PDC) Read processor->getLatencySamples() AFTER ensureActivity() below (the SDK says
-    // the new value is valid after setActive(true)), store it in an atomic m_latencySamples and set a
-    // latency-changed flag when it differs. updateProcessSetup can run on the audio thread (process(),
-    // block size grows), so nothing is notified here: the engine worker loop polls the flag.
-    // `void restartForLatencyChange()`: the VST3 sequence for kLatencyChanged (ivsteditcontroller.h:
-    // "The host has to deactivate and reactivate the plug-in, then afterwards the host could ask for
-    // the current latency"): disableActivity(); ensureActivity(); read the latency. It runs inside the
-    // QuickOperation that then applies the new plan, so the audio thread is not processing the plugin.
     setUpProcessData();
     flushBuffers();
 
     ensureActivity();
+
+    //! FontDaw (FD-232): the SDK says the latency is valid after setActive(true). This can run on the audio
+    //! thread (process() when a block is larger than the setup), so it only stores the value: the engine
+    //! polls it. A restart request the plugin made during this setup is covered by it (no restart loop)
+    readLatency();
+    if (m_pluginPtr) {
+        m_pluginPtr->clearLatencyRestartRequest();
+    }
 }
 
 void VstAudioClient::extractInputSamples(samples_t sampleCount, const float* sourceBuffer)
@@ -757,6 +757,43 @@ void VstAudioClient::processOutputEvents()
 
     if (!events.empty()) {
         transportEventsDispatcher()->dispatch(events);
+    }
+}
+
+//! FontDaw (FD-232): stores the plugin's latency for the engine's delay compensation
+void VstAudioClient::readLatency()
+{
+    IAudioProcessorPtr processor = pluginProcessor();
+    const audio::samples_t latency = processor ? static_cast<audio::samples_t>(processor->getLatencySamples()) : 0;
+    m_latencySamples.store(latency, std::memory_order_release);
+}
+
+audio::samples_t VstAudioClient::latencySamples() const
+{
+    return m_latencySamples.load(std::memory_order_acquire);
+}
+
+bool VstAudioClient::latencyRestartRequested() const
+{
+    return m_pluginPtr && m_pluginPtr->latencyRestartRequested();
+}
+
+//! FontDaw (FD-232): kLatencyChanged, as the VST3 SDK asks (ivsteditcontroller.h, RestartFlags): "The host has
+//! to deactivate and reactivate the plug-in, then afterwards the host could ask for the current latency".
+//! The request is cleared at the end, so one the plugin makes again from setActive does not loop.
+//! It cuts the plugin's tails (and an instrument's sounding notes), as resetState() does
+void VstAudioClient::restartForLatencyChange()
+{
+    if (m_isActive) {
+        flushSound();
+        disableActivity();
+        ensureActivity();
+    }
+
+    readLatency();
+
+    if (m_pluginPtr) {
+        m_pluginPtr->clearLatencyRestartRequest();
     }
 }
 

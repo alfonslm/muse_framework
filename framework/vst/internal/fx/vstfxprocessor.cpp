@@ -68,8 +68,6 @@ void VstFxProcessor::init(const audio::OutputSpec& spec)
     });
 }
 
-// TODO(FontDaw FD-232 PDC) latencySamples() returns the client's atomic (0 until m_inited). A changed value
-// is found by polling (the client's flag), not by a notification.
 AudioFxType VstFxProcessor::type() const
 {
     return muse::audio::AudioFxType::VstFx;
@@ -178,4 +176,22 @@ void VstFxProcessor::resetState()
     //! audio state (tails, envelopes); it keeps the plugin's settings.
     m_vstAudioClient->setIsActive(false);
     m_vstAudioClient->setIsActive(true);
+}
+
+//! FontDaw (FD-232): 0 until the plugin has loaded, since it passes audio through until then
+samples_t VstFxProcessor::latencySamples() const
+{
+    return m_inited ? m_vstAudioClient->latencySamples() : 0;
+}
+
+bool VstFxProcessor::latencyRestartRequested() const
+{
+    return m_inited && m_vstAudioClient->latencyRestartRequested();
+}
+
+void VstFxProcessor::restartForLatencyChange()
+{
+    if (m_inited) {
+        m_vstAudioClient->restartForLatencyChange();
+    }
 }

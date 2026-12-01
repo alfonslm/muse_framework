@@ -31,6 +31,8 @@
 #include "iaudiofactory.h"
 
 #include "nodes/trackchain.h"
+#include "dsp/compensationdelay.h"
+#include "latencycompensation.h"
 
 #include "muse_framework_config.h"
 namespace muse {
@@ -70,6 +72,30 @@ public:
 
     std::string dump() const override;
 
+    //! FontDaw (FD-232): plugin delay compensation (design: FontDawDev docs/fontdaw/design/delay-compensation).
+    //! The rings a plan needs that the lines do not have yet; allocated on the engine thread, outside any operation
+    struct PreparedCompensation {
+        CompensationPlan plan;
+        std::map<TrackId, dsp::CompensationDelay::RingPtr> rings; // tracks and auxes
+        dsp::CompensationDelay::RingPtr dryRing;
+    };
+    PreparedCompensation prepareCompensation(const CompensationPlan& plan);
+
+    //! Sets every line's delay at once. Call only while nothing is processing (inside an engine operation).
+    //! The replaced rings are kept and freed by the next prepareCompensation() or collectGarbage()
+    void applyCompensation(PreparedCompensation&& prepared);
+
+    //! Zeroes every line (seek, the user's stop, an export). Call only while nothing is processing
+    void clearCompensation();
+
+    //! Frees replaced rings (engine thread, outside any operation)
+    void collectGarbage();
+
+    const CompensationPlan& compensationPlan() const;
+
+    //! The applied plan's mixerLatency: the mixer delays everything by this much
+    samples_t latencySamples() const override;
+
 private:
 
     void onOutputSpecChanged(const OutputSpec& spec) override;
@@ -77,11 +103,11 @@ private:
 
     void doSelfProcess(float*, samples_t) override {}
 
-    void processTrackChannels(size_t outBufferSize, size_t samplesPerChannel);
+    void processTrackChannels(size_t outBufferSize, size_t samplesPerChannel, bool compensate);
     void mixOutputFromChannel(float* outBuffer, const float* inBuffer, size_t bufferSize) const;
     void prepareAuxBuffers(size_t outBufferSize);
     void writeTrackToAuxBuffers(const float* trackBuffer, size_t outBufferSize, const AuxSendsParams& auxSends);
-    void processAuxChannels(float* buffer, samples_t samplesPerChannel);
+    void processAuxChannels(float* buffer, samples_t samplesPerChannel, bool compensate);
 
     bool useMultithreading() const;
 
@@ -90,20 +116,32 @@ private:
         TrackChainPtr chain;
         std::vector<float> buffer;
         bool processed = false;
-        // TODO(FontDaw FD-232 PDC) `std::unique_ptr<dsp::CompensationDelay> compensation;` per track and per aux,
-        // plus `m_dryCompensation`, and `bool m_compensationActive` (some delay > 0 or some line in flight,
-        // decided per block). `std::vector<RingPtr> prepareCompensation(const CompensationPlan&)` (engine
-        // thread, no operation: allocates only the rings that do not fit), `std::vector<RingPtr>
-        // applyCompensation(plan, rings)` (inside exec(QuickOperation): adopt rings and set every delay at
-        // once; returns the old rings, freed after the operation), `void clearCompensation()` (seek, user
-        // stop, export). `latencySamples()` returns the applied plan's mixerLatency.
+
+        //! FontDaw (FD-232): this track's compensation delay, and whether it had frames in flight
+        //! at the start of this block (so its output is mixed even when the chain was silent)
+        std::unique_ptr<dsp::CompensationDelay> compensation;
+        bool compensationBusy = false;
     };
+
+    TrackData makeTrackData(TrackChainPtr trackChain) const;
+    bool isCompensationActive() const;
+    samples_t delayOf(const std::map<TrackId, samples_t>& delays, TrackId trackId) const;
+    void prepareLine(const dsp::CompensationDelay& line, samples_t delay, TrackId trackId,
+                     std::map<TrackId, dsp::CompensationDelay::RingPtr>& rings) const;
+    void applyLine(dsp::CompensationDelay& line, samples_t delay, dsp::CompensationDelay::RingPtr ring);
 
     std::vector<TrackData> m_tracks;
     std::vector<TrackData> m_auxTracks;
     std::map<TrackId, AuxSendsParams> m_auxSends;
 
     std::vector<IAudioTaskScheduler::Task> m_trackTasks;
+
+    //! FontDaw (FD-232)
+    CompensationPlan m_compensationPlan;
+    bool m_planHasDelays = false;
+    dsp::CompensationDelay m_dryCompensation;
+    std::vector<float> m_dryBuffer;
+    std::vector<dsp::CompensationDelay::RingPtr> m_retiredRings;
 
     size_t m_nonMutedTrackCount = 0;
     std::unordered_set<TrackId> m_tracksToProcessWhenIdle;

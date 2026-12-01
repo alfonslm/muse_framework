@@ -106,9 +106,9 @@ void StartAudioController::init()
 
             async::processMessages(thisThId);
             m_rpcChannel->process();
-            // TODO(FontDaw FD-232 PDC) Poll for plugin latency changes on this engine worker tick (16 ms):
-            // each context asks its fx chains takeLatencyChanged() and, if any, restarts those plugins and
-            // applies a new plan in one QuickOperation (AudioContext::updateLatencyCompensation).
+
+            //! FontDaw (FD-232): plugin latency changes (delay compensation), on this engine tick
+            m_engineController->pollLatencyChanges();
         });
     }
 #endif // not Q_OS_WASM
@@ -217,6 +217,8 @@ void StartAudioController::startAudioProcessing(const IApplication::RunMode& mod
             //! of this thread (promises, notifications) are processed here, as in the hybrid mode worker
             async::processMessages();
             m_rpcChannel->process();
+            //! FontDaw (FD-232): driver mode (a developer option) polls here, where its requests run too
+            m_engineController->pollLatencyChanges();
             m_engineController->process(procDest, (unsigned)procSamplesPerChannel, presentationTimeNs);
         } else {
             UNREACHABLE;

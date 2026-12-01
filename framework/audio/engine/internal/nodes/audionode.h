@@ -73,9 +73,18 @@ public:
     virtual void disconnectAll() = 0;
 
     virtual void process(float* buffer, samples_t samplesPerChannel) = 0;
-    // TODO(FontDaw FD-232 PDC) `virtual samples_t latencySamples() const { return 0; }`: the delay this node adds to
-    // the signal passing through it, frames. ChainNode sums its nodes, FxNode reports its processor's,
-    // the Mixer reports its compensation (CompensationPlan::mixerLatency). Engine thread only.
+
+    //! FontDaw (FD-232): plugin delay compensation.
+    //! The delay, in frames, that this node adds to the signal. Read on the engine thread only.
+    virtual samples_t latencySamples() const { return 0; }
+
+    //! FontDaw (FD-232): true while the node asks to be restarted because its latency changed
+    //! (VST3 kLatencyChanged). Polled by the engine; never sends anything, so it is safe to set from any thread.
+    virtual bool latencyRestartRequested() const { return false; }
+
+    //! FontDaw (FD-232): deactivates and reactivates, then reads the latency again (the VST3 sequence for
+    //! kLatencyChanged) and clears the request. Called inside an engine operation, while nothing is processing.
+    virtual void restartForLatencyChange() {}
 
     virtual std::string dump() const = 0;
 

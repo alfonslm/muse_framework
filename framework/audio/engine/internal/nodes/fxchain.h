@@ -56,6 +56,12 @@ public:
     bool isReady() const;
     void resetState();
 
+    //! FontDaw (FD-232): the bypass lines of the chain's nodes (see FxNode)
+    void prepareBypassLines(samples_t maxBlockFrames);
+    void applyBypassLines();
+    void collectGarbage();
+    void clearBypassLines();
+
 private:
     void rebuild() override;
     void doSelfProcess(float* buffer, samples_t samplesPerChannel) override;

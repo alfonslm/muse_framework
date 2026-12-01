@@ -145,14 +145,15 @@ Ret SoundTrackWriter::writeStreaming()
         rpcChannel()->process();
     }
 
-    // TODO(FontDaw FD-232 PDC) Latency trim (setLatencyTrim): render m_dataSamples + m_latencyTrim frames from
-    // the source and encode only the frames from m_latencyTrim on (a block that straddles the boundary
-    // encodes its tail part); the peak is measured on encoded frames only. The spec and offline mode
-    // are set by AudioContext before the plan, not here (design, M1).
+    // Phase 2: actual audio data
+    //! FontDaw (FD-232): `m_latencyTrim` more frames are rendered, and the first `m_latencyTrim` are not encoded
     const samples_t audioEnd = m_leadingSilenceSamples + m_dataSamples;
+    const size_t channelCount = m_encoderPtr->format().outputSpec.audioChannelCount;
+    samples_t trimLeft = m_latencyTrim;
     while (framesWritten < audioEnd && !m_isAborted) {
+        const samples_t toEncode = audioEnd - framesWritten;
         const samples_t chunk = static_cast<samples_t>(
-            std::min<uint64_t>(m_renderStep, audioEnd - framesWritten));
+            std::min<uint64_t>(m_renderStep, toEncode + trimLeft));
 
         //! NOTE The mixer mixes additively and relies on the caller to zero the output buffer
         //! (real time does this via AudioEngine::fillSilent), so clear it before each block.
@@ -160,15 +161,25 @@ Ret SoundTrackWriter::writeStreaming()
 
         m_source->process(m_intermBuffer.data(), chunk);
 
-        //! FontDaw: measure the mix before encoding (interleaved, only chunk frames are valid)
-        dsp::updatePeak(m_peak, m_intermBuffer.data(), static_cast<size_t>(chunk) * m_encoderPtr->format().outputSpec.audioChannelCount);
+        const samples_t skip = std::min(trimLeft, chunk);
+        trimLeft -= skip;
+        const samples_t keep = std::min(chunk - skip, toEncode);
+        if (keep == 0) {
+            rpcChannel()->process();
+            continue;
+        }
 
-        const size_t encoded = m_encoderPtr->encode(chunk, m_intermBuffer.data());
+        const float* data = m_intermBuffer.data() + static_cast<size_t>(skip) * channelCount;
+
+        //! FontDaw: measure the mix before encoding (interleaved, only the encoded frames)
+        dsp::updatePeak(m_peak, data, static_cast<size_t>(keep) * channelCount);
+
+        const size_t encoded = m_encoderPtr->encode(keep, data);
         if (encoded == 0) {
             return make_ret(Err::ErrorEncode);
         }
 
-        framesWritten += chunk;
+        framesWritten += keep;
         sendProgress(framesWritten, m_totalSamples);
         rpcChannel()->process();
     }

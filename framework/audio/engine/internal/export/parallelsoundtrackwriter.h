@@ -35,6 +35,7 @@
 
 #include "audio/common/audiotypes.h"
 #include "../nodes/trackchain.h"
+#include "../dsp/compensationdelay.h"
 
 #include "abstractaudioencoder.h"
 
@@ -91,6 +92,19 @@ public:
     ParallelSoundTrackWriter(std::vector<Track> tracks, std::vector<File> files, std::vector<AuxChannels> auxChannelsPerWorker,
                              const SoundTrackFormat& format, const secs_t totalDuration, const Options& options);
 
+    //! FontDaw (FD-232): plugin delay compensation, the same plan as the mixer's. Each track is delayed
+    //! by its trackDelays entry (indices of the track list), each aux output by its auxDelays entry
+    //! (aux channel indices), the dry sum by dryDelay; `trim` more frames are rendered and dropped from the
+    //! start, so the files start at time 0 and keep their end
+    struct Compensation {
+        std::vector<samples_t> trackDelays;
+        std::vector<samples_t> auxDelays;
+        samples_t dryDelay = 0;
+        samples_t trim = 0;
+    };
+    //! NOTE On the engine thread, before write(): allocates the lines and the longer buffers
+    void setCompensation(const Compensation& compensation);
+
     //! NOTE Renders and encodes all files; blocks until done, cancelled or failed
     Ret write();
     //! NOTE Can be called from another thread; write() then returns Ret::Code::Cancel
@@ -134,12 +148,21 @@ private:
         int weight = 0;
     };
 
+    //! FontDaw (FD-232): one worker's compensation lines (aux outputs, the dry sum)
+    struct WorkerLines {
+        std::vector<std::unique_ptr<dsp::CompensationDelay> > aux; // per aux channel, null = no delay
+        std::unique_ptr<dsp::CompensationDelay> dry;
+        void clear();
+    };
+
     //! NOTE Worker thread: render jobs first, then combined files once all render jobs are done
     void workerLoop(size_t workerIdx);
     //! NOTE Renders the job's tracks; encodes its file, if any, and feeds the combined files
-    bool runRenderJob(const RenderJob& job, const AuxChannels& auxChannels);
+    bool runRenderJob(const RenderJob& job, const AuxChannels& auxChannels, WorkerLines& lines);
     //! NOTE Mixes a combined file from its accumulated buffers and encodes it
-    bool runCombinedFile(FileState& file, const AuxChannels& auxChannels);
+    bool runCombinedFile(FileState& file, const AuxChannels& auxChannels, WorkerLines& lines);
+    //! FontDaw (FD-232): encodes the part of a rendered block that lies after the trim and within the data
+    bool encodeKept(FileState& file, samples_t renderFrame, samples_t chunk, const float* mix, float& peak);
 
     //! NOTE Processes one block of a track; false if it produced no sound
     bool renderTrack(size_t trackIdx, samples_t dataFrame, samples_t chunk, std::vector<float>& trackBuffer);
@@ -147,7 +170,7 @@ private:
     void contributeToCombinedFiles(size_t trackIdx, samples_t dataFrame, samples_t chunk, const float* trackBuffer);
     //! NOTE Runs the aux sends through the aux channels and adds them to the mix, like Mixer::processAuxChannels()
     void processAuxChannels(const std::vector<bool>& auxUsed, const AuxChannels& auxChannels, std::vector<std::vector<float> >& auxBuffers,
-                            const std::vector<bool>& auxReceived, samples_t chunk, float* mixBuffer);
+                            const std::vector<bool>& auxReceived, samples_t chunk, float* mixBuffer, WorkerLines& lines);
     //! NOTE Encodes the leading/trailing silence of a file
     bool encodeSilence(FileState& file, samples_t frames, std::vector<float>& silenceBuffer);
 
@@ -165,6 +188,12 @@ private:
     samples_t m_dataSamples = 0;
     samples_t m_totalSamples = 0;
     samples_t m_idlePreRollSamples = 0;
+
+    //! FontDaw (FD-232)
+    Compensation m_compensation;
+    samples_t m_renderSamples = 0; // m_dataSamples + the trim
+    std::vector<std::unique_ptr<dsp::CompensationDelay> > m_trackLines; // per track, null = no delay
+    std::vector<WorkerLines> m_workerLines;                              // per worker
 
     std::atomic<size_t> m_nextRenderJobIdx = 0;
     std::atomic<size_t> m_renderJobsDone = 0;

@@ -33,6 +33,8 @@ FxNode::FxNode(IFxProcessorPtr fxProcessor, PlayheadPositionPtr playheadPosition
 
     setName(std::string("Fx[") + m_fxProcessor->name() + "]");
 
+    m_bypassLine = std::make_unique<dsp::CompensationDelay>();
+
     m_fxProcessor->setPlayheadPosition(m_playheadPosition);
 }
 
@@ -74,18 +76,98 @@ void FxNode::resetState()
     m_fxProcessor->resetState();
 }
 
+samples_t FxNode::latencySamples() const
+{
+    return m_fxProcessor->latencySamples();
+}
+
+bool FxNode::latencyRestartRequested() const
+{
+    return m_fxProcessor->latencyRestartRequested();
+}
+
+void FxNode::restartForLatencyChange()
+{
+    m_fxProcessor->restartForLatencyChange();
+}
+
 void FxNode::onOutputSpecChanged(const OutputSpec& spec)
 {
     m_fxProcessor->setOutputSpec(spec);
+
+    //! FontDaw (FD-232): the bypass line's scratch buffer never grows on the audio thread
+    m_bypassScratch.assign(static_cast<size_t>(spec.samplesPerChannel) * spec.audioChannelCount, 0.f);
+    m_bypassLine->setSampleRate(spec.sampleRate);
 }
 
-// TODO(FontDaw FD-232 PDC) Bypass keeps the latency (design, "Bypass, mute and solo"): override process() so
-// that, when bypassed, the input goes through a dsp::CompensationDelay set to the processor's latency
-// instead of passing straight through. The line is fed EVERY block for a latent processor (bypassed
-// or not; processed but its output discarded when active), so a toggle never starts from an empty
-// line. Its delay is set in the same QuickOperation as the plan. A bypass toggle is already a
-// LongOperation (setFxChainParams). latencySamples() returns the processor's value bypassed or not;
-// a plugin still loading passes audio through and reports 0.
+void FxNode::prepareBypassLine(samples_t maxBlockFrames)
+{
+    m_retiredBypassRing.reset();
+
+    //! The same cap as the mixer's compensation (MAX_COMPENSATION_SECS, 1 s)
+    const samples_t cap = static_cast<samples_t>(m_outputSpec.sampleRate);
+    m_pendingBypassDelay = std::min(latencySamples(), cap);
+
+    if (m_pendingBypassDelay > 0 && !m_bypassLine->fits(m_pendingBypassDelay, maxBlockFrames)) {
+        m_pendingBypassRing = dsp::CompensationDelay::makeRing(m_outputSpec.audioChannelCount, m_pendingBypassDelay, maxBlockFrames);
+    }
+}
+
+void FxNode::applyBypassLine()
+{
+    if (m_pendingBypassRing) {
+        m_retiredBypassRing = m_bypassLine->adoptRing(std::move(m_pendingBypassRing));
+    }
+
+    if (m_pendingBypassDelay == 0 || m_bypassLine->fits(m_pendingBypassDelay, 0)) {
+        m_bypassLine->setDelay(m_pendingBypassDelay);
+    }
+}
+
+void FxNode::collectGarbage()
+{
+    m_retiredBypassRing.reset();
+}
+
+void FxNode::clearBypassLine()
+{
+    m_bypassLine->clear();
+}
+
+void FxNode::process(float* buffer, samples_t samplesPerChannel)
+{
+    if (!m_enabled) {
+        return;
+    }
+
+    if (m_input) {
+        m_input->process(buffer, samplesPerChannel);
+    }
+
+    //! FontDaw (FD-232): a processor without latency (most) takes the path of AudioNode::process()
+    const bool latent = m_bypassLine->delay() > 0 || m_bypassLine->hasOutput();
+    if (!latent) {
+        if (!m_bypassed) {
+            doSelfProcess(buffer, samplesPerChannel);
+        }
+        return;
+    }
+
+    if (m_bypassed) {
+        m_bypassLine->process(buffer, samplesPerChannel);
+        return;
+    }
+
+    //! Active: the line is fed with the input and its output discarded, so a bypass toggle finds it full
+    const size_t size = static_cast<size_t>(samplesPerChannel) * m_outputSpec.audioChannelCount;
+    if (m_bypassScratch.size() >= size) {
+        std::copy(buffer, buffer + size, m_bypassScratch.begin());
+        m_bypassLine->process(m_bypassScratch.data(), samplesPerChannel);
+    }
+
+    doSelfProcess(buffer, samplesPerChannel);
+}
+
 void FxNode::doSelfProcess(float* buffer, samples_t samplesPerChannel)
 {
     samples_t pos = m_playheadPosition ? m_playheadPosition->currentPosition().samples() : 0;

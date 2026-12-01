@@ -77,6 +77,23 @@ std::optional<secs_t> EventAudioNode::firstNoteTime() const
     return std::nullopt;
 }
 
+samples_t EventAudioNode::latencySamples() const
+{
+    return m_synth ? m_synth->latencySamples() : 0;
+}
+
+bool EventAudioNode::latencyRestartRequested() const
+{
+    return m_synth && m_synth->latencyRestartRequested();
+}
+
+void EventAudioNode::restartForLatencyChange()
+{
+    if (m_synth) {
+        m_synth->restartForLatencyChange();
+    }
+}
+
 void EventAudioNode::onModeChanged(const ProcessMode mode)
 {
     ONLY_AUDIO_ENGINE_THREAD;

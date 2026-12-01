@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <new>
 #include <numeric>
 #include <thread>
@@ -92,6 +93,7 @@ ParallelSoundTrackWriter::ParallelSoundTrackWriter(std::vector<Track> tracks, st
     };
 
     m_dataSamples = durationToSamples(totalDuration);
+    m_renderSamples = m_dataSamples; //! FontDaw (FD-232): longer by the trim, see setCompensation()
     m_leadingSilenceSamples = durationToSamples(format.leadingSilenceDuration);
     const samples_t trailingSilenceSamples = durationToSamples(format.trailingSilenceDuration);
     // Every file has the same length: silence, the score, silence
@@ -254,7 +256,8 @@ Ret ParallelSoundTrackWriter::write()
         }
 
         if (!track.firstNoteTime.has_value()) {
-            m_trackStartFrames[t] = m_dataSamples; // no notes: never processed
+            //! FontDaw (FD-232): a real sentinel, since the render can run past m_dataSamples (the trim)
+            m_trackStartFrames[t] = std::numeric_limits<samples_t>::max(); // no notes: never processed
             continue;
         }
 
@@ -413,6 +416,9 @@ void ParallelSoundTrackWriter::workerLoop(size_t workerIdx)
 #endif
 
     const AuxChannels& auxChannels = m_auxChannelsPerWorker.at(workerIdx);
+    //! FontDaw (FD-232): each worker has its own lines; workers without lines use an empty set
+    WorkerLines noLines;
+    WorkerLines& lines = workerIdx < m_workerLines.size() ? m_workerLines[workerIdx] : noLines;
 
     // Phase 1: render jobs
     while (!m_isAborted && !m_hasEncodeError) {
@@ -424,7 +430,7 @@ void ParallelSoundTrackWriter::workerLoop(size_t workerIdx)
 
         const RenderJob& job = m_renderJobs.at(jobIdx);
 
-        if (!runRenderJob(job, auxChannels)) {
+        if (!runRenderJob(job, auxChannels, lines)) {
             m_hasEncodeError = true;
         }
 
@@ -447,7 +453,7 @@ void ParallelSoundTrackWriter::workerLoop(size_t workerIdx)
 
         FileState& file = *m_files.at(m_combinedFiles.at(idx));
 
-        if (!runCombinedFile(file, auxChannels)) {
+        if (!runCombinedFile(file, auxChannels, lines)) {
             m_hasEncodeError = true;
         }
     }
@@ -462,13 +468,23 @@ bool ParallelSoundTrackWriter::renderTrack(size_t trackIdx, samples_t dataFrame,
     std::fill(trackBuffer.begin(), trackBuffer.end(), 0.f);
 
     //! NOTE A track that idles until its first note isn't processed before its start frame (see write())
-    if (dataFrame < m_trackStartFrames.at(trackIdx)) {
-        return false;
+    const bool started = dataFrame >= m_trackStartFrames.at(trackIdx);
+    if (started) {
+        track.chain->process(trackBuffer.data(), chunk);
     }
 
-    track.chain->process(trackBuffer.data(), chunk);
+    //! FontDaw (FD-232): the track's compensation delay; a line with frames in flight still runs (and
+    //! counts as sound) when the track is silent, so its tail is kept
+    bool lineBusy = false;
+    if (trackIdx < m_trackLines.size() && m_trackLines[trackIdx]) {
+        dsp::CompensationDelay& line = *m_trackLines[trackIdx];
+        lineBusy = line.hasOutput();
+        if (started || lineBusy) {
+            line.process(trackBuffer.data(), chunk);
+        }
+    }
 
-    return !isChainSilent(track.chain);
+    return (started && !isChainSilent(track.chain)) || lineBusy;
 }
 
 //! Adds a track's block, and its aux sends, to the buffers of the combined files it belongs to.
@@ -500,7 +516,7 @@ void ParallelSoundTrackWriter::contributeToCombinedFiles(size_t trackIdx, sample
 //! the mix, like Mixer::processAuxChannels().
 void ParallelSoundTrackWriter::processAuxChannels(const std::vector<bool>& auxUsed, const AuxChannels& auxChannels,
                                                   std::vector<std::vector<float> >& auxBuffers, const std::vector<bool>& auxReceived,
-                                                  samples_t chunk, float* mixBuffer)
+                                                  samples_t chunk, float* mixBuffer, WorkerLines& lines)
 {
     const size_t chunkSize = chunk * m_outputSpec.audioChannelCount;
 
@@ -510,15 +526,23 @@ void ParallelSoundTrackWriter::processAuxChannels(const std::vector<bool>& auxUs
             continue;
         }
 
+        //! FontDaw (FD-232): the aux output's compensation delay, drained like the mixer's
+        dsp::CompensationDelay* line = auxIdx < lines.aux.size() ? lines.aux[auxIdx].get() : nullptr;
+        const bool lineBusy = line && line->hasOutput();
+
         //! NOTE Process when the aux received a signal this block and/or if it's not yet silent
         //! (e.g. reverb is still ringing out), same as Mixer::processAuxChannels()
-        if (!auxReceived.at(auxIdx) && isChainSilent(aux)) {
+        if (!auxReceived.at(auxIdx) && isChainSilent(aux) && !lineBusy) {
             continue;
         }
 
         aux->process(auxBuffers[auxIdx].data(), chunk);
 
-        if (!isChainSilent(aux)) {
+        if (line) {
+            line->process(auxBuffers[auxIdx].data(), chunk);
+        }
+
+        if (!isChainSilent(aux) || lineBusy) {
             mixInto(mixBuffer, auxBuffers[auxIdx].data(), chunkSize);
         }
     }
@@ -546,7 +570,7 @@ bool ParallelSoundTrackWriter::encodeSilence(FileState& file, samples_t frames, 
 
 //! Renders the tracks of one job block by block. A job with a file mixes and encodes it; every
 //! job also feeds the combined files its tracks belong to.
-bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChannels& auxChannels)
+bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChannels& auxChannels, WorkerLines& lines)
 {
     const size_t channelCount = m_outputSpec.audioChannelCount;
     const samples_t renderStep = m_outputSpec.samplesPerChannel;
@@ -564,6 +588,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
             }
         }
     }
+    lines.clear(); //! FontDaw (FD-232): and its lines too
 
     std::vector<float> trackBuffer(bufferSize, 0.f);
     std::vector<float> mixBuffer(bufferSize, 0.f);
@@ -581,20 +606,14 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         return false;
     }
 
-    // TODO(FontDaw FD-232 PDC) As in Mixer::process (in RC3, owner, 1 December 2026): each track's block goes
-    // through its own CompensationDelay (one per track; tracks are rendered once, by one worker), sends
-    // are taken after it, the dry sum is delayed by dryDelay and each aux output by its auxDelays entry
-    // (lines per worker, beside the aux copies, cleared with resetState between files). Lines are
-    // allocated in write() on the engine thread. The loop runs `trim` frames longer and encodes from
-    // frame `trim` on; combined files size their accumulators m_dataSamples + trim. The peak is
-    // measured on encoded frames only.
     float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
-    for (samples_t dataFrame = 0; dataFrame < m_dataSamples; dataFrame += renderStep) {
+    //! FontDaw (FD-232): the render runs `trim` frames longer; encodeKept() drops them from the start
+    for (samples_t dataFrame = 0; dataFrame < m_renderSamples; dataFrame += renderStep) {
         if (m_isAborted) {
             return true;
         }
 
-        const samples_t chunk = std::min<samples_t>(renderStep, m_dataSamples - dataFrame);
+        const samples_t chunk = std::min<samples_t>(renderStep, m_renderSamples - dataFrame);
         const size_t chunkSize = chunk * channelCount;
 
         if (file) {
@@ -635,17 +654,16 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
             continue;
         }
 
-        processAuxChannels(auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data());
-
-        dsp::updatePeak(peak, mixBuffer.data(), chunkSize);
-
-        // encode() returns the number of bytes written; 0 means it failed
-        if (file->encoder->encode(chunk, mixBuffer.data()) == 0) {
-            LOGE() << "Failed to encode";
-            return false;
+        //! FontDaw (FD-232): the dry sum's compensation delay, before the aux outputs are added
+        if (lines.dry) {
+            lines.dry->process(mixBuffer.data(), chunk);
         }
 
-        file->framesWritten += chunk;
+        processAuxChannels(auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data(), lines);
+
+        if (!encodeKept(*file, dataFrame, chunk, mixBuffer.data(), peak)) {
+            return false;
+        }
     }
 
     if (file) {
@@ -666,7 +684,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
 
 //! Mixes a combined file from its accumulated buffers (running the aux sends through the aux
 //! channels) and encodes it.
-bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannels& auxChannels)
+bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannels& auxChannels, WorkerLines& lines)
 {
     IF_ASSERT_FAILED(file.accumulator) {
         return false;
@@ -685,6 +703,7 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
             }
         }
     }
+    lines.clear(); //! FontDaw (FD-232)
 
     std::vector<float> mixBuffer(bufferSize, 0.f);
     std::vector<std::vector<float> > auxBuffers(file.auxUsed.size());
@@ -702,12 +721,13 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
 
     float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
 
-    for (samples_t dataFrame = 0; dataFrame < m_dataSamples; dataFrame += renderStep) {
+    //! FontDaw (FD-232): the accumulators hold m_renderSamples frames; encodeKept() drops the trim
+    for (samples_t dataFrame = 0; dataFrame < m_renderSamples; dataFrame += renderStep) {
         if (m_isAborted) {
             return true;
         }
 
-        const samples_t chunk = std::min<samples_t>(renderStep, m_dataSamples - dataFrame);
+        const samples_t chunk = std::min<samples_t>(renderStep, m_renderSamples - dataFrame);
         const size_t offset = dataFrame * channelCount;
         const size_t chunkSize = chunk * channelCount;
 
@@ -725,16 +745,16 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
             auxReceived[auxIdx] = std::any_of(sendsBegin, sendsBegin + chunkSize, [](float s) { return s != 0.f; });
         }
 
-        processAuxChannels(file.auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data());
-
-        dsp::updatePeak(peak, mixBuffer.data(), chunkSize);
-
-        if (file.encoder->encode(chunk, mixBuffer.data()) == 0) {
-            LOGE() << "Failed to encode";
-            return false;
+        //! FontDaw (FD-232): the dry sum's compensation delay, before the aux outputs are added
+        if (lines.dry) {
+            lines.dry->process(mixBuffer.data(), chunk);
         }
 
-        file.framesWritten += chunk;
+        processAuxChannels(file.auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data(), lines);
+
+        if (!encodeKept(file, dataFrame, chunk, mixBuffer.data(), peak)) {
+            return false;
+        }
     }
 
     file.peak = peak;
@@ -745,4 +765,102 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
 
     std::fill(mixBuffer.begin(), mixBuffer.end(), 0.f);
     return encodeSilence(file, m_totalSamples - m_leadingSilenceSamples - m_dataSamples, mixBuffer);
+}
+
+// FontDaw (FD-232): plugin delay compensation
+
+void ParallelSoundTrackWriter::WorkerLines::clear()
+{
+    for (auto& line : aux) {
+        if (line) {
+            line->clear();
+        }
+    }
+
+    if (dry) {
+        dry->clear();
+    }
+}
+
+//! A line already at `delay` frames (no crossfade from 0), or null for no delay
+static std::unique_ptr<dsp::CompensationDelay> makeLine(samples_t delay, const OutputSpec& spec)
+{
+    if (delay == 0) {
+        return nullptr;
+    }
+
+    const samples_t maxBlock = std::max<samples_t>(spec.samplesPerChannel, 8192);
+    auto line = std::make_unique<dsp::CompensationDelay>();
+    line->setSampleRate(spec.sampleRate);
+    line->adoptRing(dsp::CompensationDelay::makeRing(spec.audioChannelCount, delay, maxBlock));
+    line->setDelay(delay);
+    line->clear(); // ends the crossfade from 0: the line starts at its delay
+    return line;
+}
+
+void ParallelSoundTrackWriter::setCompensation(const Compensation& compensation)
+{
+    m_compensation = compensation;
+    m_renderSamples = m_dataSamples + compensation.trim;
+
+    m_trackLines.clear();
+    m_trackLines.resize(m_tracks.size());
+    for (size_t t = 0; t < m_tracks.size() && t < compensation.trackDelays.size(); ++t) {
+        m_trackLines[t] = makeLine(compensation.trackDelays.at(t), m_outputSpec);
+    }
+
+    m_workerLines.clear();
+    m_workerLines.resize(m_auxChannelsPerWorker.size());
+    for (WorkerLines& lines : m_workerLines) {
+        lines.aux.resize(compensation.auxDelays.size());
+        for (size_t auxIdx = 0; auxIdx < compensation.auxDelays.size(); ++auxIdx) {
+            lines.aux[auxIdx] = makeLine(compensation.auxDelays.at(auxIdx), m_outputSpec);
+        }
+        lines.dry = makeLine(compensation.dryDelay, m_outputSpec);
+    }
+
+    //! The combined files' accumulators hold the whole render, trim included
+    const size_t size = static_cast<size_t>(m_renderSamples) * m_outputSpec.audioChannelCount;
+    try {
+        for (const size_t f : m_combinedFiles) {
+            FileState& file = *m_files.at(f);
+            if (!file.accumulator) {
+                continue;
+            }
+            file.accumulator->dry.resize(size, 0.f);
+            for (size_t auxIdx = 0; auxIdx < file.auxUsed.size(); ++auxIdx) {
+                if (file.auxUsed.at(auxIdx)) {
+                    file.accumulator->auxSends[auxIdx].resize(size, 0.f);
+                }
+            }
+        }
+    } catch (const std::bad_alloc&) {
+        LOGE() << "Not enough memory for the combined files of the export";
+        m_hasEncodeError = true;
+    }
+}
+
+bool ParallelSoundTrackWriter::encodeKept(FileState& file, samples_t renderFrame, samples_t chunk, const float* mix, float& peak)
+{
+    const samples_t trim = m_compensation.trim;
+    const samples_t begin = std::max(renderFrame, trim);
+    const samples_t end = std::min(renderFrame + chunk, trim + m_dataSamples);
+    if (begin >= end) {
+        return true;
+    }
+
+    const size_t channelCount = m_outputSpec.audioChannelCount;
+    const float* data = mix + static_cast<size_t>(begin - renderFrame) * channelCount;
+    const samples_t frames = end - begin;
+
+    dsp::updatePeak(peak, data, static_cast<size_t>(frames) * channelCount);
+
+    // encode() returns the number of bytes written; 0 means it failed
+    if (file.encoder->encode(frames, data) == 0) {
+        LOGE() << "Failed to encode";
+        return false;
+    }
+
+    file.framesWritten += frames;
+    return true;
 }
