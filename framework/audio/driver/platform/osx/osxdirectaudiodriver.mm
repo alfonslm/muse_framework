@@ -724,7 +724,11 @@ bool OSXDirectAudioDriver::open(const Spec& spec, Spec* activeSpec)
                                                       spec.output.audioChannelCount);
     m_data->format = spec;
     m_data->format.output = actualOutputSpec.value();
-    m_data->format.deviceId = QString::number(*deviceId).toStdString();
+    //! FontDaw (FD-228): "System default" stays "System default" in the active spec, so that it is not
+    //! turned into the device that happened to be the default when it was opened, and so that the
+    //! driver can follow the OS default when it changes (see onDefaultOutputDeviceChanged)
+    const bool followsSystemDefault = spec.deviceId.empty() || spec.deviceId == DEFAULT_DEVICE_ID;
+    m_data->format.deviceId = followsSystemDefault ? std::string(DEFAULT_DEVICE_ID) : QString::number(*deviceId).toStdString();
     m_data->channelBufferOutputDetails = std::move(bestOutputStreamInfos);
     m_data->outBuffer.resize(m_data->format.output.samplesPerChannel
                              * m_data->format.output.audioChannelCount);
@@ -755,6 +759,8 @@ bool OSXDirectAudioDriver::open(const Spec& spec, Spec* activeSpec)
     m_audioWorkGroup = createAudioWorkgroup(*deviceId);
     m_currentWorkgroupChanged.notify();
 
+    m_followsSystemDefault = followsSystemDefault;
+
     if (activeSpec) {
         *activeSpec = m_data->format;
     }
@@ -775,6 +781,8 @@ void OSXDirectAudioDriver::close()
 
 void OSXDirectAudioDriver::doClose()
 {
+    m_followsSystemDefault = false;
+
     if (!isOpened()) {
         return;
     }
@@ -985,6 +993,11 @@ static std::optional<OSXAudioDeviceID> getDefaultDeviceId(const std::function<vo
 
 UInt32 OSXDirectAudioDriver::osxDeviceId() const
 {
+    //! FontDaw (FD-228): the device that is open, also when it was opened as "System default"
+    if (isOpened()) {
+        return m_data->deviceId;
+    }
+
     AudioDeviceID deviceId = m_data->format.deviceId;
     if (deviceId == DEFAULT_DEVICE_ID) {
         auto defaultDeviceId = getDefaultDeviceId(&logError);
@@ -1031,8 +1044,43 @@ static OSStatus onDeviceListChanged(AudioObjectID inObjectID, UInt32 inNumberAdd
     return noErr;
 }
 
+//! FontDaw (FD-228): the OS default output device changed
+static OSStatus onDefaultOutputDeviceChanged(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+                                             const AudioObjectPropertyAddress* inAddresses, void* inClientData)
+{
+    UNUSED(inObjectID);
+    UNUSED(inNumberAddresses);
+    UNUSED(inAddresses);
+    auto driver = reinterpret_cast<OSXDirectAudioDriver*>(inClientData);
+    driver->defaultOutputDeviceChanged();
+
+    return noErr;
+}
+
+void OSXDirectAudioDriver::defaultOutputDeviceChanged()
+{
+    //! NOTE Only when "System default" is open: the controller then reopens it, which opens the new default
+    if (m_followsSystemDefault) {
+        LOGI() << "System default output device changed";
+        m_availableOutputDevicesChanged.notify();
+    }
+}
+
+static const AudioObjectPropertyAddress DEFAULT_OUTPUT_DEVICE_ADDRESS = {
+    .mSelector = kAudioHardwarePropertyDefaultOutputDevice,
+    .mScope = kAudioObjectPropertyScopeGlobal,
+    .mElement = kAudioObjectPropertyElementMaster,
+};
+
 void OSXDirectAudioDriver::initDeviceMapListener()
 {
+    if (AudioObjectAddPropertyListener(kAudioObjectSystemObject, &DEFAULT_OUTPUT_DEVICE_ADDRESS,
+                                       &onDefaultOutputDeviceChanged, this) == noErr) {
+        m_defaultDeviceListenerRegistered = true;
+    } else {
+        LOGE() << "Failed to add default output device listener";
+    }
+
     AudioObjectPropertyAddress propertyAddress;
     propertyAddress.mSelector = kAudioHardwarePropertyDevices;
     propertyAddress.mScope = kAudioObjectPropertyScopeGlobal;
@@ -1049,6 +1097,12 @@ void OSXDirectAudioDriver::initDeviceMapListener()
 
 void OSXDirectAudioDriver::removeDeviceMapListener()
 {
+    if (m_defaultDeviceListenerRegistered) {
+        AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &DEFAULT_OUTPUT_DEVICE_ADDRESS,
+                                          &onDefaultOutputDeviceChanged, this);
+        m_defaultDeviceListenerRegistered = false;
+    }
+
     if (!m_deviceMapListenerRegistered) {
         return;
     }

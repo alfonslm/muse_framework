@@ -101,6 +101,7 @@ OSXAudioDriver::OSXAudioDriver()
 
 OSXAudioDriver::~OSXAudioDriver()
 {
+    removeListeners();
     doClose();
 }
 
@@ -153,7 +154,13 @@ bool OSXAudioDriver::open(const Spec& spec, Spec* activeSpec)
         return false;
     }
 
-    audioQueueSetDeviceName(m_data->format.deviceId);
+    //! FontDaw (FD-228): a device that can't be set is a failed open. The queue would otherwise play on
+    //! the default device while the active spec names the requested one.
+    if (!audioQueueSetDeviceName(m_data->format.deviceId)) {
+        AudioQueueDispose(m_data->audioQueue, true);
+        m_data->clear();
+        return false;
+    }
 
     AudioValueRange bufferSizeRange = { 0, 0 };
     UInt32 bufferSizeRangeSize = sizeof(AudioValueRange);
@@ -225,6 +232,8 @@ bool OSXAudioDriver::open(const Spec& spec, Spec* activeSpec)
         return false;
     }
 
+    m_followsSystemDefault = spec.deviceId.empty() || spec.deviceId == DEFAULT_DEVICE_ID;
+
     m_activeSpecChanged.send(m_data->format);
 
     LOGI() << "Connected to " << m_data->format.deviceId
@@ -241,6 +250,8 @@ void OSXAudioDriver::close()
 
 void OSXAudioDriver::doClose()
 {
+    m_followsSystemDefault = false;
+
     if (m_data->audioQueue) {
         AudioQueueStop(m_data->audioQueue, true);
         AudioQueueDispose(m_data->audioQueue, true);
@@ -515,17 +526,59 @@ static OSStatus onDeviceListChanged(AudioObjectID inObjectID, UInt32 inNumberAdd
     return noErr;
 }
 
+//! FontDaw (FD-228): the OS default output device changed
+static OSStatus onDefaultOutputDeviceChanged(AudioObjectID inObjectID, UInt32 inNumberAddresses,
+                                             const AudioObjectPropertyAddress* inAddresses, void* inClientData)
+{
+    UNUSED(inObjectID);
+    UNUSED(inNumberAddresses);
+    UNUSED(inAddresses);
+    auto driver = reinterpret_cast<OSXAudioDriver*>(inClientData);
+    driver->defaultOutputDeviceChanged();
+
+    return noErr;
+}
+
+void OSXAudioDriver::defaultOutputDeviceChanged()
+{
+    //! NOTE Only when "System default" is open: the controller then reopens it, which opens the new default
+    if (m_followsSystemDefault) {
+        LOGI() << "System default output device changed";
+        m_availableOutputDevicesChanged.notify();
+    }
+}
+
+static const AudioObjectPropertyAddress DEVICES_ADDRESS = {
+    .mSelector = kAudioHardwarePropertyDevices,
+    .mScope = kAudioObjectPropertyScopeGlobal,
+    .mElement = kAudioObjectPropertyElementMaster,
+};
+
+static const AudioObjectPropertyAddress DEFAULT_OUTPUT_DEVICE_ADDRESS = {
+    .mSelector = kAudioHardwarePropertyDefaultOutputDevice,
+    .mScope = kAudioObjectPropertyScopeGlobal,
+    .mElement = kAudioObjectPropertyElementMaster,
+};
+
 void OSXAudioDriver::initDeviceMapListener()
 {
-    AudioObjectPropertyAddress propertyAddress;
-    propertyAddress.mSelector = kAudioHardwarePropertyDevices;
-    propertyAddress.mScope = kAudioObjectPropertyScopeGlobal;
-    propertyAddress.mElement = kAudioObjectPropertyElementMaster;
-
-    auto result = AudioObjectAddPropertyListener(kAudioObjectSystemObject, &propertyAddress, &onDeviceListChanged, this);
+    auto result = AudioObjectAddPropertyListener(kAudioObjectSystemObject, &DEVICES_ADDRESS, &onDeviceListChanged, this);
     if (result != noErr) {
         logError("Failed to add devices list listener, err: ", result);
     }
+
+    result = AudioObjectAddPropertyListener(kAudioObjectSystemObject, &DEFAULT_OUTPUT_DEVICE_ADDRESS, &onDefaultOutputDeviceChanged, this);
+    if (result != noErr) {
+        logError("Failed to add default output device listener, err: ", result);
+    }
+}
+
+//! FontDaw (FD-228): the listeners hold `this`; remove them before the driver is destroyed (a driver
+//! is destroyed when the user switches to another one)
+void OSXAudioDriver::removeListeners()
+{
+    AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &DEVICES_ADDRESS, &onDeviceListChanged, this);
+    AudioObjectRemovePropertyListener(kAudioObjectSystemObject, &DEFAULT_OUTPUT_DEVICE_ADDRESS, &onDefaultOutputDeviceChanged, this);
 }
 
 /*static*/
