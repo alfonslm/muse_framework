@@ -581,10 +581,13 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         return false;
     }
 
-    // TODO(FontDaw FD-232 PDC) DEFERRED for RC3 (design, 6b; owner to confirm). When built: as in Mixer::process,
-    // each track through its line, sends after it, the dry sum and each aux output delayed, lines per
-    // worker; the latencies are read from the per-worker plugin copies after their spec and offline
-    // mode are set; the loop runs trim frames longer and encodes from frame `trim` on.
+    // TODO(FontDaw FD-232 PDC) As in Mixer::process (in RC3, owner, 1 December 2026): each track's block goes
+    // through its own CompensationDelay (one per track; tracks are rendered once, by one worker), sends
+    // are taken after it, the dry sum is delayed by dryDelay and each aux output by its auxDelays entry
+    // (lines per worker, beside the aux copies, cleared with resetState between files). Lines are
+    // allocated in write() on the engine thread. The loop runs `trim` frames longer and encodes from
+    // frame `trim` on; combined files size their accumulators m_dataSamples + trim. The peak is
+    // measured on encoded frames only.
     float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
     for (samples_t dataFrame = 0; dataFrame < m_dataSamples; dataFrame += renderStep) {
         if (m_isAborted) {

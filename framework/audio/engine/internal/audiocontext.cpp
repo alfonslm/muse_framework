@@ -1274,10 +1274,13 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetL
         files.push_back(std::move(file));
     }
 
-    // TODO(FontDaw FD-232 PDC) Multi-file export: DEFERRED for RC3 (design, 6b; owner to confirm). When built:
-    // the writer's per-worker plugin copies are the instances whose latency is read (after their
-    // spec and offline mode are set), one plan for the whole export, so stems line up with each other
-    // and with the single-file export. Until then stems are not compensated (as in 0.1.1).
+    // TODO(FontDaw FD-232 PDC) Multi-file export, in RC3 (owner, 1 December 2026), in the same order as the
+    // single file (M1): the writer's per-worker plugin copies get the export spec and offline mode
+    // first, then their latencies are pulled (the copies are the instances that render), one plan for
+    // the whole export from the borrowed tracks and the aux copies, passed in the writer options:
+    // trackDelays, auxDelays, dryDelay and the trim (mixerLatency; + master when FD-218 step 2 sends
+    // the files through the master). Stems line up with each other and with the single-file export.
+    // Afterwards, also on abort and on error: restore, replan, clear.
     ParallelSoundTrackWriter::Options writerOptions;
     writerOptions.idleUntilFirstNote = options.idleUntilFirstNote;
 
