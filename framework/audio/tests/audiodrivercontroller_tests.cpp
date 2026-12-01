@@ -906,7 +906,9 @@ TEST_F(Audio_AudioDriverControllerTests, Open_FallsBackToSystemDefault_AndKeepsS
     ON_CALL(*m_currentDriver->mock, defaultDevice())
     .WillByDefault(Return(SPEAKERS));
 
-    //! [THEN] The "System default" entry is opened, not the driver's concrete default device
+    //! [THEN] The headphones are tried, then the "System default" entry is opened, not the driver's
+    //! concrete default device
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _))
     .Times(0);
@@ -933,7 +935,8 @@ TEST_F(Audio_AudioDriverControllerTests, Open_FallsBackToDriverDefaultDevice_Whe
     ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _))
     .WillByDefault(Return(false));
 
-    //! [THEN] The driver's default device is opened
+    //! [THEN] The headphones are tried, then the driver's default device is opened
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _));
 
     //! [WHEN] Opening the headphones
@@ -957,7 +960,9 @@ TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_KeepsSavedDevice_WhenA
     ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _))
     .WillByDefault(Return(false));
 
-    //! [THEN] The system default is opened, and the headphones stay the saved device
+    //! [THEN] The headphones are tried, then the system default is opened, and the headphones stay
+    //! the saved device
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
     .Times(0);
