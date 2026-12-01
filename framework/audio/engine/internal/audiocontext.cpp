@@ -428,8 +428,9 @@ void AudioContext::doAddTrack(const Track& track)
 
     updateNonMutedTrackCount();
 
-    //! FontDaw (FD-232): adding a track runs inside the request's LongOperation
-    updateLatencyCompensation(ApplyIn::RunningOperation);
+    //! FontDaw (FD-232): adding a track runs inside the request's LongOperation. Forced: new fx nodes need
+    //! their bypass lines even when the latencies did not change
+    updateLatencyCompensation(ApplyIn::RunningOperation, true);
 }
 
 void AudioContext::onSourceParamsChanged(Track& track, const AudioSourceParams& params)
@@ -504,6 +505,12 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     fxChain->shouldProcessDuringSilenceChanged().onReceive(this, [this, trackId](bool shouldProcess) {
         onShouldProcessDuringSilenceChanged(trackId, shouldProcess);
     });
+
+    //! FontDaw (FD-232): the effects kept from the old chain keep their bypass lines (a bypass toggle makes a
+    //! new chain around the same processors). This runs inside the request's operation
+    if (FxChainPtr oldFxChain = track.chain->fxChain()) {
+        fxChain->takeBypassLinesFrom(*oldFxChain);
+    }
 
     track.chain->setFxChain(fxChain);
     track.chain->rebuild();
@@ -909,7 +916,7 @@ void AudioContext::setSourceParams(const TrackId trackId, const AudioSourceParam
             onSourceParamsChanged(*t, params);
             m_sourceParamsChanged.send(trackId, t->params.source);
             //! FontDaw (FD-232): a new instrument may have another latency (a LongOperation request)
-            updateLatencyCompensation(ApplyIn::RunningOperation);
+            updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
 }
@@ -932,8 +939,9 @@ void AudioContext::setFxChainParams(const TrackId trackId, const AudioFxChain& p
         if (t->params.fxChain != params) {
             onFxChainParamsChanged(*t, params);
             m_fxChainParamsChanged.send(trackId, t->params.fxChain);
-            //! FontDaw (FD-232): a new fx chain (a LongOperation request)
-            updateLatencyCompensation(ApplyIn::RunningOperation);
+            //! FontDaw (FD-232): a new fx chain (a LongOperation request). Forced: its new fx nodes need their
+            //! bypass lines even when the chain's latency is the same as before
+            updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
 }

@@ -61,6 +61,8 @@ public:
     void applyBypassLines();
     void collectGarbage();
     void clearBypassLines();
+    //! The nodes of this (new) chain take over the bypass lines of `old`'s nodes with the same processor
+    void takeBypassLinesFrom(const FxChain& old);
 
 private:
     void rebuild() override;

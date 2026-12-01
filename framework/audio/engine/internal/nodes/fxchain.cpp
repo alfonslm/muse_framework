@@ -219,3 +219,21 @@ void FxChain::clearBypassLines()
         }
     }
 }
+
+void FxChain::takeBypassLinesFrom(const FxChain& old)
+{
+    for (auto& node : m_nodes) {
+        FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node);
+        if (!fx) {
+            continue;
+        }
+
+        for (const auto& oldNode : old.m_nodes) {
+            FxNodePtr oldFx = std::dynamic_pointer_cast<FxNode>(oldNode);
+            if (oldFx && oldFx->processor() == fx->processor()) {
+                fx->takeBypassLineFrom(*oldFx);
+                break;
+            }
+        }
+    }
+}

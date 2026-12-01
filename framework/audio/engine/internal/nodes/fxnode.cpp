@@ -134,6 +134,15 @@ void FxNode::clearBypassLine()
     m_bypassLine->clear();
 }
 
+void FxNode::takeBypassLineFrom(FxNode& other)
+{
+    if (&other == this || !other.m_bypassLine) {
+        return;
+    }
+
+    std::swap(m_bypassLine, other.m_bypassLine);
+}
+
 void FxNode::process(float* buffer, samples_t samplesPerChannel)
 {
     if (!m_enabled) {

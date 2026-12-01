@@ -67,6 +67,10 @@ public:
     void applyBypassLine();
     void collectGarbage();
     void clearBypassLine();
+    //! A new chain made for the same processor (e.g. on a bypass toggle) takes over the old node's line,
+    //! so the delayed signal stays continuous. Engine thread, while nothing is processing
+    const IFxProcessorPtr& processor() const { return m_fxProcessor; }
+    void takeBypassLineFrom(FxNode& other);
 
     void process(float* buffer, samples_t samplesPerChannel) override;
 
