@@ -1013,10 +1013,14 @@ TEST_F(Audio_DelayCompensation, BypassToggledWhilePlayingMovesNothing)
 
     play();
     std::vector<float> out = render(128);
+    //! Bypassed before the spike: the bypass line delays it exactly as the plugin would
     m_context->setFxChainParams(latent, fxChainOf("fx", false));
-    out = join(out, render(192));
-    m_context->setFxChainParams(latent, fxChainOf("fx", true));
     out = join(out, render(320));
+    //! Back on only after the spike has left the line (frame 399). A bypassed plugin is not processed,
+    //! so switching it back on while audio is still in the line would drop that audio of this track
+    //! (as before delay compensation); see the design, "Bypass, mute and solo"
+    m_context->setFxChainParams(latent, fxChainOf("fx", true));
+    out = join(out, render(192));
 
     expectSingleSpike(out, spikeAt + LATENCY, 2.f);
     EXPECT_TRUE(plan() == before);
