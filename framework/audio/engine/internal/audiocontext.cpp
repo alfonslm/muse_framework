@@ -581,15 +581,15 @@ void AudioContext::updateLatencyCompensation(ApplyIn in, bool force)
     const samples_t maxBlock = std::max<samples_t>(spec.samplesPerChannel, 8192);
     std::vector<FxChainPtr> fxChains = allFxChains();
     for (const FxChainPtr& fx : fxChains) {
-        fx->prepareBypassLines(maxBlock);
+        fx->prepareBypassLines(spec, maxBlock);
     }
     const samples_t total = plan.total;
     auto prepared = std::make_shared<Mixer::PreparedCompensation>(m_mixer->prepareCompensation(plan));
 
-    Operation apply = [this, prepared, fxChains, total]() {
+    Operation apply = [this, prepared, fxChains, total, spec]() {
         m_mixer->applyCompensation(std::move(*prepared));
         for (const FxChainPtr& fx : fxChains) {
-            fx->applyBypassLines();
+            fx->applyBypassLines(spec);
         }
         m_player->setCompensationLatency(total);
     };
@@ -654,8 +654,8 @@ soundtrack::ParallelSoundTrackWriter::Compensation AudioContext::makeExportCompe
         }
     }
     for (const FxChainPtr& fx : fxChains) {
-        fx->prepareBypassLines(maxBlock);
-        fx->applyBypassLines();
+        fx->prepareBypassLines(spec, maxBlock);
+        fx->applyBypassLines(spec);
         fx->clearBypassLines();
     }
 

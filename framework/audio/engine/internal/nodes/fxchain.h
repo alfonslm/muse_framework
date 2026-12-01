@@ -57,14 +57,18 @@ public:
     void resetState();
 
     //! FontDaw (FD-232): the bypass lines of the chain's nodes (see FxNode)
-    void prepareBypassLines(samples_t maxBlockFrames);
-    void applyBypassLines();
+    void prepareBypassLines(const OutputSpec& spec, samples_t maxBlockFrames);
+    void applyBypassLines(const OutputSpec& spec);
     void collectGarbage();
     void clearBypassLines();
     //! The nodes of this (new) chain take over the bypass lines of `old`'s nodes with the same processor
     void takeBypassLinesFrom(const FxChain& old);
 
 private:
+    //! FontDaw (FD-232): the chain's nodes are not its input (rebuild() links them among themselves), so the
+    //! spec is passed on here: each effect then runs its setup again (e.g. at an export's sample rate)
+    void onOutputSpecChanged(const OutputSpec& spec) override;
+
     void rebuild() override;
     void doSelfProcess(float* buffer, samples_t samplesPerChannel) override;
 

@@ -184,20 +184,20 @@ void FxChain::resetState()
     }
 }
 
-void FxChain::prepareBypassLines(samples_t maxBlockFrames)
+void FxChain::prepareBypassLines(const OutputSpec& spec, samples_t maxBlockFrames)
 {
     for (auto& node : m_nodes) {
         if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
-            fx->prepareBypassLine(maxBlockFrames);
+            fx->prepareBypassLine(spec, maxBlockFrames);
         }
     }
 }
 
-void FxChain::applyBypassLines()
+void FxChain::applyBypassLines(const OutputSpec& spec)
 {
     for (auto& node : m_nodes) {
         if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
-            fx->applyBypassLine();
+            fx->applyBypassLine(spec);
         }
     }
 }
@@ -235,5 +235,12 @@ void FxChain::takeBypassLinesFrom(const FxChain& old)
                 break;
             }
         }
+    }
+}
+
+void FxChain::onOutputSpecChanged(const OutputSpec& spec)
+{
+    for (auto& node : m_nodes) {
+        node->setOutputSpec(spec);
     }
 }

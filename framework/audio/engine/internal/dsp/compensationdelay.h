@@ -77,6 +77,8 @@ public:
     void setSampleRate(unsigned sampleRate);
     samples_t crossfadeFrames() const;
     samples_t delay() const;
+    //! The ring's channel count, 0 without a ring
+    size_t channels() const { return m_ring ? m_ring->channels : 0; }
 
     //! Ring capacity needed for a delay, so the engine knows whether to call makeRing().
     bool fits(samples_t delayFrames, samples_t maxBlockFrames) const;

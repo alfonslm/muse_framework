@@ -63,8 +63,8 @@ public:
     //! FontDaw (FD-232): a bypassed node keeps its processor's latency by delaying its input through this
     //! line, which is fed every block while the processor is latent, so a toggle never starts empty.
     //! prepare: engine thread, outside any operation (allocates); apply: inside an engine operation
-    void prepareBypassLine(samples_t maxBlockFrames);
-    void applyBypassLine();
+    void prepareBypassLine(const OutputSpec& spec, samples_t maxBlockFrames);
+    void applyBypassLine(const OutputSpec& spec);
     void collectGarbage();
     void clearBypassLine();
     //! A new chain made for the same processor (e.g. on a bypass toggle) takes over the old node's line,
@@ -88,6 +88,7 @@ protected:
     dsp::CompensationDelay::RingPtr m_pendingBypassRing;
     dsp::CompensationDelay::RingPtr m_retiredBypassRing;
     samples_t m_pendingBypassDelay = 0;
+    samples_t m_pendingBypassBlock = 0;
     std::vector<float> m_bypassScratch;
     PlayheadPositionPtr m_playheadPosition;
 };

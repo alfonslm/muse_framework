@@ -94,27 +94,34 @@ void FxNode::restartForLatencyChange()
 void FxNode::onOutputSpecChanged(const OutputSpec& spec)
 {
     m_fxProcessor->setOutputSpec(spec);
-
-    //! FontDaw (FD-232): the bypass line's scratch buffer never grows on the audio thread
-    m_bypassScratch.assign(static_cast<size_t>(spec.samplesPerChannel) * spec.audioChannelCount, 0.f);
-    m_bypassLine->setSampleRate(spec.sampleRate);
 }
 
-void FxNode::prepareBypassLine(samples_t maxBlockFrames)
+//! FontDaw (FD-232): the spec is the mixer's, given by the caller (the node's own may not be set yet)
+void FxNode::prepareBypassLine(const OutputSpec& spec, samples_t maxBlockFrames)
 {
     m_retiredBypassRing.reset();
 
     //! The same cap as the mixer's compensation (MAX_COMPENSATION_SECS, 1 s)
-    const samples_t cap = static_cast<samples_t>(m_outputSpec.sampleRate);
+    const samples_t cap = static_cast<samples_t>(spec.sampleRate);
     m_pendingBypassDelay = std::min(latencySamples(), cap);
+    m_pendingBypassBlock = maxBlockFrames;
 
     if (m_pendingBypassDelay > 0 && !m_bypassLine->fits(m_pendingBypassDelay, maxBlockFrames)) {
-        m_pendingBypassRing = dsp::CompensationDelay::makeRing(m_outputSpec.audioChannelCount, m_pendingBypassDelay, maxBlockFrames);
+        m_pendingBypassRing = dsp::CompensationDelay::makeRing(spec.audioChannelCount, m_pendingBypassDelay, maxBlockFrames);
     }
 }
 
-void FxNode::applyBypassLine()
+//! Inside an engine operation: nothing processes, so the scratch buffer may be sized here
+void FxNode::applyBypassLine(const OutputSpec& spec)
 {
+    const size_t scratchSize = static_cast<size_t>(std::max<samples_t>(spec.samplesPerChannel, m_pendingBypassBlock))
+                               * spec.audioChannelCount;
+    if (m_pendingBypassDelay > 0 && m_bypassScratch.size() < scratchSize) {
+        m_bypassScratch.assign(scratchSize, 0.f);
+    }
+
+    m_bypassLine->setSampleRate(spec.sampleRate);
+
     if (m_pendingBypassRing) {
         m_retiredBypassRing = m_bypassLine->adoptRing(std::move(m_pendingBypassRing));
     }
@@ -168,8 +175,8 @@ void FxNode::process(float* buffer, samples_t samplesPerChannel)
     }
 
     //! Active: the line is fed with the input and its output discarded, so a bypass toggle finds it full
-    const size_t size = static_cast<size_t>(samplesPerChannel) * m_outputSpec.audioChannelCount;
-    if (m_bypassScratch.size() >= size) {
+    const size_t size = static_cast<size_t>(samplesPerChannel) * m_bypassLine->channels();
+    if (size > 0 && m_bypassScratch.size() >= size) {
         std::copy(buffer, buffer + size, m_bypassScratch.begin());
         m_bypassLine->process(m_bypassScratch.data(), samplesPerChannel);
     }
