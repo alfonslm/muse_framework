@@ -98,13 +98,13 @@ samples_t CompensationDelay::delay() const
     return m_delay;
 }
 
-bool CompensationDelay::fits(samples_t delayFrames, samples_t maxBlockFrames) const
+bool CompensationDelay::fits(samples_t delayFrames, samples_t maxBlockFrames, size_t channels) const
 {
     if (!m_ring) {
         return delayFrames == 0;
     }
 
-    return m_ring->capacityFrames >= delayFrames + maxBlockFrames + 1;
+    return m_ring->capacityFrames >= delayFrames + maxBlockFrames + 1 && (channels == 0 || m_ring->channels == channels);
 }
 
 void CompensationDelay::setDelay(samples_t frames)
@@ -209,7 +209,16 @@ void CompensationDelay::process(float* buffer, samples_t frames)
 {
     if (!m_ring) {
         // Delay 0 with nothing in flight: a pass-through that touches nothing
+        m_stale = false;
         return;
+    }
+
+    if (m_stale) {
+        // Skipped for at least one block: what the ring holds is not the signal's recent past
+        std::fill(m_ring->data.begin(), m_ring->data.end(), 0.f);
+        finishCrossfade();
+        m_framesInFlight = 0;
+        m_stale = false;
     }
 
     float* data = m_ring->data.data();

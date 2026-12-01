@@ -125,6 +125,7 @@ private:
 
     TrackData makeTrackData(TrackChainPtr trackChain) const;
     bool isCompensationActive() const;
+    void markAllLinesStale();
     samples_t delayOf(const std::map<TrackId, samples_t>& delays, TrackId trackId) const;
     void prepareLine(const dsp::CompensationDelay& line, samples_t delay, TrackId trackId,
                      std::map<TrackId, dsp::CompensationDelay::RingPtr>& rings) const;
@@ -139,6 +140,7 @@ private:
     //! FontDaw (FD-232)
     CompensationPlan m_compensationPlan;
     bool m_planHasDelays = false;
+    bool m_wasCompensating = false;
     dsp::CompensationDelay m_dryCompensation;
     std::vector<float> m_dryBuffer;
     std::vector<dsp::CompensationDelay::RingPtr> m_retiredRings;

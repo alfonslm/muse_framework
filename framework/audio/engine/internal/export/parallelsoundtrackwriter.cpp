@@ -606,6 +606,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         return false;
     }
 
+    // Phase 2: actual audio data, mixed like Mixer::process()
     float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
     //! FontDaw (FD-232): the render runs `trim` frames longer; encodeKept() drops them from the start
     for (samples_t dataFrame = 0; dataFrame < m_renderSamples; dataFrame += renderStep) {
@@ -803,25 +804,26 @@ void ParallelSoundTrackWriter::setCompensation(const Compensation& compensation)
     m_compensation = compensation;
     m_renderSamples = m_dataSamples + compensation.trim;
 
-    m_trackLines.clear();
-    m_trackLines.resize(m_tracks.size());
-    for (size_t t = 0; t < m_tracks.size() && t < compensation.trackDelays.size(); ++t) {
-        m_trackLines[t] = makeLine(compensation.trackDelays.at(t), m_outputSpec);
-    }
-
-    m_workerLines.clear();
-    m_workerLines.resize(m_auxChannelsPerWorker.size());
-    for (WorkerLines& lines : m_workerLines) {
-        lines.aux.resize(compensation.auxDelays.size());
-        for (size_t auxIdx = 0; auxIdx < compensation.auxDelays.size(); ++auxIdx) {
-            lines.aux[auxIdx] = makeLine(compensation.auxDelays.at(auxIdx), m_outputSpec);
-        }
-        lines.dry = makeLine(compensation.dryDelay, m_outputSpec);
-    }
-
-    //! The combined files' accumulators hold the whole render, trim included
-    const size_t size = static_cast<size_t>(m_renderSamples) * m_outputSpec.audioChannelCount;
+    //! FontDaw (FD-232, N-e): every allocation of the compensation inside the try
     try {
+        m_trackLines.clear();
+        m_trackLines.resize(m_tracks.size());
+        for (size_t t = 0; t < m_tracks.size() && t < compensation.trackDelays.size(); ++t) {
+            m_trackLines[t] = makeLine(compensation.trackDelays.at(t), m_outputSpec);
+        }
+
+        m_workerLines.clear();
+        m_workerLines.resize(m_auxChannelsPerWorker.size());
+        for (WorkerLines& lines : m_workerLines) {
+            lines.aux.resize(compensation.auxDelays.size());
+            for (size_t auxIdx = 0; auxIdx < compensation.auxDelays.size(); ++auxIdx) {
+                lines.aux[auxIdx] = makeLine(compensation.auxDelays.at(auxIdx), m_outputSpec);
+            }
+            lines.dry = makeLine(compensation.dryDelay, m_outputSpec);
+        }
+
+        //! The combined files' accumulators hold the whole render, trim included
+        const size_t size = static_cast<size_t>(m_renderSamples) * m_outputSpec.audioChannelCount;
         for (const size_t f : m_combinedFiles) {
             FileState& file = *m_files.at(f);
             if (!file.accumulator) {
@@ -835,7 +837,7 @@ void ParallelSoundTrackWriter::setCompensation(const Compensation& compensation)
             }
         }
     } catch (const std::bad_alloc&) {
-        LOGE() << "Not enough memory for the combined files of the export";
+        LOGE() << "Not enough memory for the delay compensation of the export";
         m_hasEncodeError = true;
     }
 }
