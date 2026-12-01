@@ -114,6 +114,10 @@ Steinberg::tresult VstComponentHandler::endEdit(Steinberg::Vst::ParamID /*id*/)
     return Steinberg::kResultOk;
 }
 
+// TODO(FontDaw F3 PDC) kLatencyChanged: send a `latencyChanged` notification (to the engine thread, where
+// VstAudioClient::requeryLatency runs). Plugins call this on the UI thread (VST3 threading rules);
+// a call on the audio thread only sets an atomic flag, read at the next process setup, since
+// sending on that thread could allocate. Other flags stay ignored as today.
 Steinberg::tresult VstComponentHandler::restartComponent(Steinberg::int32 flags)
 {
     if (trace::isEnabled()) {

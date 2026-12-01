@@ -66,6 +66,9 @@ void AutomationControlNode::onOutputSpecChanged(const OutputSpec&)
     updateChannelGains(currentPos());
 }
 
+// TODO(FontDaw F3 PDC) Automation follows the audio: the audio reaching this node left the source
+// `m_latencyOffset` frames earlier (the fx latency upstream of it, set with the plan), so the
+// automation is read at currentPosition - offset.
 secs_t AutomationControlNode::currentPos() const
 {
     return m_playheadPosition ? m_playheadPosition->currentPosition().time() : secs_t(0.0);

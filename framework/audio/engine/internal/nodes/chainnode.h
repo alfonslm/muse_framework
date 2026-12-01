@@ -38,6 +38,8 @@ public:
     void add(IAudioNodePtr node);
     void remove(IAudioNodePtr node);
     void clear();
+    // TODO(FontDaw F3 PDC) `samples_t latencySamples() const override`: the sum over m_nodes, so a TrackChain
+    // reports source (VST instrument) + fx chain, and the master chain reports mixer + master fx.
 
 protected:
 

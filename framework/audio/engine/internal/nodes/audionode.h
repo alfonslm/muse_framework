@@ -73,6 +73,9 @@ public:
     virtual void disconnectAll() = 0;
 
     virtual void process(float* buffer, samples_t samplesPerChannel) = 0;
+    // TODO(FontDaw F3 PDC) `virtual samples_t latencySamples() const { return 0; }`: the delay this node adds to
+    // the signal passing through it, frames. ChainNode sums its nodes, FxNode reports its processor's,
+    // the Mixer reports its compensation (CompensationPlan::mixerLatency). Engine thread only.
 
     virtual std::string dump() const = 0;
 

@@ -85,6 +85,8 @@ private:
     TrackId m_trackId = -1;
     mpe::PlaybackData m_playbackData;
     synth::ISynthesizerPtr m_synth = nullptr;
+    // TODO(FontDaw F3 PDC) Instrument latency: latencySamples() override returning the synth's (a VST
+    // instrument's getLatencySamples, built-in synths 0), so the TrackChain sum includes it.
     PlayheadPositionPtr m_playheadPosition = nullptr;
     AudioInputParams m_params;
     async::Channel<AudioInputParams> m_paramsChanges;

@@ -581,6 +581,12 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         return false;
     }
 
+    // TODO(FontDaw F3 PDC) As in Mixer::process: each track's block goes through its CompensationDelay
+    // (trackDelays, one line per track, made in write() on the engine thread), sends are taken after
+    // it, the dry sum is delayed by dryDelay and each aux output by its auxDelays entry (lines per
+    // worker, like the aux copies, cleared with resetState). The loop runs trim frames longer and
+    // encodes from frame `trim` on; combined files size their accumulators m_dataSamples + trim and
+    // drop the first trim frames when encoding.
     // Phase 2: actual audio data, mixed like Mixer::process()
     float peak = 0.f; //! FontDaw: stored into the file once its audio is encoded
     for (samples_t dataFrame = 0; dataFrame < m_dataSamples; dataFrame += renderStep) {

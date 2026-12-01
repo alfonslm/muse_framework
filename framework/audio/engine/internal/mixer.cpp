@@ -139,6 +139,15 @@ void Mixer::onModeChanged(const ProcessMode mode)
     }
 }
 
+// TODO(FontDaw F3 PDC) Delay compensation in process():
+// - in processChannel (per track, possibly on a pool worker): after chain->process, run the
+//   track's CompensationDelay; a track counts as audible while !isChainSilent || hasOutput(), so a
+//   silent or muted track keeps draining its line (muted tracks stay in trackMax, so mute and solo
+//   never move the alignment);
+// - the track loop below mixes the delayed buffer into a dry scratch buffer and into the aux sends;
+// - the dry scratch is delayed by dryDelay and added to outBuffer;
+// - processAuxChannels delays each aux's output by its auxDelays entry before mixing it in.
+// With every delay at 0 the path is today's: no scratch copy, no line touched.
 void Mixer::process(float* outBuffer, samples_t samplesPerChannel)
 {
     ONLY_AUDIO_PROC_THREAD;
