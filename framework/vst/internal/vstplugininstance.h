@@ -97,6 +97,7 @@ public:
 
     async::Channel<muse::audio::AudioUnitConfig> pluginSettingsChanged() const override;
 
+    //! FontDaw (FD-232): the latency restart request of the component handler (kLatencyChanged)
     bool latencyRestartRequested() const override;
     void clearLatencyRestartRequest() override;
 

@@ -77,6 +77,8 @@ std::optional<secs_t> EventAudioNode::firstNoteTime() const
     return std::nullopt;
 }
 
+//! FontDaw (FD-232): the instrument's latency for the plugin delay compensation (latencySamples,
+//! latencyRestartRequested, restartForLatencyChange)
 samples_t EventAudioNode::latencySamples() const
 {
     return m_synth ? m_synth->latencySamples() : 0;

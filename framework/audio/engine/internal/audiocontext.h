@@ -37,12 +37,7 @@
 #include "iprocesstiming.h"
 #include "igettracksource.h"
 #include "mixer.h"
-#include "latencycompensation.h"
-
-#include "muse_framework_config.h"
-#ifdef MUSE_MODULE_AUDIO_EXPORT
-#include "export/parallelsoundtrackwriter.h"
-#endif
+#include "latencycompensation.h" //! FontDaw (FD-232)
 #include "nodes/playheadnode.h"
 #include "nodes/trackchain.h"
 
@@ -51,6 +46,11 @@ struct AudioContextTag
 {
     static constexpr const char* name = "AudioContext";
 };
+}
+
+//! FontDaw (FD-232): the multi-file export's compensation (export/parallelsoundtrackwriter.h)
+namespace muse::audio::soundtrack {
+struct ExportCompensation;
 }
 
 namespace muse::audio::engine {
@@ -147,6 +147,12 @@ public:
     SaveSoundTrackProgress saveSoundTrackProgressChanged() const override;
     void abortSavingAllSoundTracks() override;
 
+    //! FontDaw (FD-232): polled by the engine on its worker tick. Restarts the plugins that asked for it
+    //! (kLatencyChanged) and applies a new plan when a latency changed (e.g. a plugin finished loading)
+    void pollLatencyChanges();
+    //! FontDaw (FD-232): the applied compensation (for tests and display)
+    const CompensationPlan& compensationPlan() const;
+
 private:
 
     enum class TrackType {
@@ -167,15 +173,6 @@ private:
     };
 
     void onOutputSpecChanged(const OutputSpec& spec) override;
-
-public:
-    //! FontDaw (FD-232): polled by the engine on its worker tick. Restarts the plugins that asked for it
-    //! (kLatencyChanged) and applies a new plan when a latency changed (e.g. a plugin finished loading)
-    void pollLatencyChanges();
-    //! FontDaw (FD-232): the applied compensation (for tests and display)
-    const CompensationPlan& compensationPlan() const;
-
-private:
     void onModeChanged(const ProcessMode mode) override;
     void onSourceParamsChanged(Track& track, const AudioSourceParams& params);
     void onControlParamsChanged(Track& track, const ControlParams& params);
@@ -199,23 +196,6 @@ private:
 
     void updateNonMutedTrackCount();
 
-    //! FontDaw (FD-232): plugin delay compensation
-    //! Where the plan is applied (N1 of the architecture check): a caller already inside an engine
-    //! operation applies it by a direct call; any other caller wraps the apply in its own QuickOperation
-    enum class ApplyIn {
-        RunningOperation,
-        OwnQuickOperation,
-    };
-    PathLatencies collectLatencies() const;
-    //! Pulls the latencies and, when they differ from the applied ones (or `force`), plans and applies
-    void updateLatencyCompensation(ApplyIn in, bool force = false);
-    std::vector<FxChainPtr> allFxChains() const;
-    void clearAllCompensation();
-#ifdef MUSE_MODULE_AUDIO_EXPORT
-    soundtrack::ParallelSoundTrackWriter::Compensation makeExportCompensation(const std::map<TrackId, size_t>& trackIndexById,
-                                                                              const OutputSpec& spec);
-#endif
-
     void listenInputProcessing(std::function<void(const Ret&)> completed);
     bool hasPendingChunks(const TrackId id) const;
     size_t tracksBeingProcessedCount() const;
@@ -235,6 +215,23 @@ private:
     //! NOTE Releases the copies made by prepareExportAuxCopies()
     void releaseExportAuxCopies();
 
+    //! FontDaw (FD-232): plugin delay compensation
+    //! Where the plan is applied (N1 of the architecture check): a caller already inside an engine
+    //! operation applies it by a direct call; any other caller wraps the apply in its own QuickOperation
+    enum class ApplyIn {
+        RunningOperation,
+        OwnQuickOperation,
+    };
+    PathLatencies collectLatencies() const;
+    //! Pulls the latencies and, when they differ from the applied ones (or `force`), plans and applies
+    void updateLatencyCompensation(ApplyIn in, bool force = false);
+    std::vector<FxChainPtr> allFxChains() const;
+    void clearAllCompensation();
+#ifdef MUSE_MODULE_AUDIO_EXPORT
+    soundtrack::ExportCompensation makeExportCompensation(const std::map<TrackId, size_t>& trackIndexById,
+                                                          const OutputSpec& spec);
+#endif
+
     struct ExportAuxCopy {
         TrackId copyId = INVALID_TRACK_ID;
         AudioFxChain fxChain;
@@ -245,10 +242,6 @@ private:
 
     AudioCtxId m_ctxId = 0;
     IExecOperation* m_execOperation = nullptr;
-
-    //! FontDaw (FD-232): the latencies the applied plan was made from
-    PathLatencies m_appliedLatencies;
-    bool m_hasAppliedLatencies = false;
 
     std::shared_ptr<ContextPlayer> m_player;
     PlayheadNodePtr m_playheadNode;
@@ -278,5 +271,9 @@ private:
     };
     SaveSoundTrackProgressData m_saveSoundTracksProgress;
     bool m_isSavingSoundTracks = false; // an export is running; they share the progress, abort and aux copy state
+
+    //! FontDaw (FD-232): the latencies the applied plan was made from
+    PathLatencies m_appliedLatencies;
+    bool m_hasAppliedLatencies = false;
 };
 }

@@ -58,6 +58,7 @@ void Mixer::init()
 
 Ret Mixer::addTrack(TrackChainPtr trackChain, const AuxSendsParams& auxSends)
 {
+    //! FontDaw (FD-232): the entry is made by makeTrackData() (the same lines as before, plus the compensation line)
     TrackData trackData = makeTrackData(trackChain);
     const TrackId trackId = trackData.trackId;
 
@@ -73,7 +74,7 @@ Ret Mixer::addAuxTrack(TrackChainPtr trackChain)
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    m_auxTracks.emplace_back(makeTrackData(trackChain));
+    m_auxTracks.emplace_back(makeTrackData(trackChain)); //! FontDaw (FD-232): see addTrack()
 
     return make_ok();
 }
@@ -105,6 +106,8 @@ void Mixer::setAuxSends(const TrackId trackId, const AuxSendsParams& auxSends)
     m_auxSends[trackId] = auxSends;
 }
 
+//! FontDaw (FD-232): refactored out of addTrack() and addAuxTrack(), which built the same entry inline
+//! (trackId, chain, a buffer of the output size); the line is new
 Mixer::TrackData Mixer::makeTrackData(TrackChainPtr trackChain) const
 {
     const size_t outBufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;

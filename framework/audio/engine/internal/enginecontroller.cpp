@@ -119,6 +119,7 @@ void EngineController::process(float* stream, unsigned samplesPerChannel, int64_
     audioEngine()->process(stream, samplesPerChannel, blockPresentationTimeNs);
 }
 
+//! FontDaw (FD-232): plugin latency changes (delay compensation), on each engine worker tick
 void EngineController::pollLatencyChanges()
 {
     audioEngine()->pollLatencyChanges();

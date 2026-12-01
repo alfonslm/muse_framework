@@ -70,7 +70,6 @@ private:
     samples_t m_leadingSilenceSamples = 0;
     samples_t m_dataSamples = 0;
     samples_t m_totalSamples = 0;
-    samples_t m_latencyTrim = 0; //!< FontDaw (FD-232)
 
     encode::AbstractAudioEncoderPtr m_encoderPtr;
 
@@ -78,5 +77,7 @@ private:
 
     Progress m_progress;
     std::atomic<bool> m_isAborted = false;
+
+    samples_t m_latencyTrim = 0; //!< FontDaw (FD-232)
 };
 }

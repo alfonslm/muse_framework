@@ -620,6 +620,7 @@ async::Channel<muse::audio::AudioUnitConfig> VstPluginInstance::pluginSettingsCh
     return m_pluginSettingsChanges;
 }
 
+//! FontDaw (FD-232): the latency restart request of the component handler (kLatencyChanged)
 bool VstPluginInstance::latencyRestartRequested() const
 {
     return m_componentHandlerPtr && m_componentHandlerPtr->latencyRestartRequested();

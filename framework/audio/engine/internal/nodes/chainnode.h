@@ -102,6 +102,7 @@ void ChainNode<T>::remove(IAudioNodePtr node)
     }
 }
 
+//! FontDaw (FD-232): plugin delay compensation (latencySamples, latencyRestartRequested, restartForLatencyChange)
 template<typename T>
 samples_t ChainNode<T>::latencySamples() const
 {

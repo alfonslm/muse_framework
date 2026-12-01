@@ -33,6 +33,7 @@ FxNode::FxNode(IFxProcessorPtr fxProcessor, PlayheadPositionPtr playheadPosition
 
     setName(std::string("Fx[") + m_fxProcessor->name() + "]");
 
+    //! FontDaw (FD-232)
     m_bypassLine = std::make_unique<dsp::CompensationDelay>();
 
     m_fxProcessor->setPlayheadPosition(m_playheadPosition);
@@ -76,6 +77,7 @@ void FxNode::resetState()
     m_fxProcessor->resetState();
 }
 
+//! FontDaw (FD-232): the processor's latency for the plugin delay compensation
 samples_t FxNode::latencySamples() const
 {
     return m_fxProcessor->latencySamples();
@@ -150,6 +152,7 @@ void FxNode::takeBypassLineFrom(FxNode& other)
     std::swap(m_bypassLine, other.m_bypassLine);
 }
 
+//! FontDaw (FD-232): AudioNode::process() with the bypass line (a bypassed node keeps its processor's latency)
 void FxNode::process(float* buffer, samples_t samplesPerChannel)
 {
     if (!m_enabled) {

@@ -620,7 +620,7 @@ void AudioContext::clearAllCompensation()
 #ifdef MUSE_MODULE_AUDIO_EXPORT
 //! FontDaw (FD-232): the multi-file export's compensation: the same plan as the mixer's, made from the latencies
 //! at the export's spec; the aux latencies are the larger of the live aux and the workers' copies
-soundtrack::ParallelSoundTrackWriter::Compensation AudioContext::makeExportCompensation(const std::map<TrackId, size_t>& trackIndexById,
+soundtrack::ExportCompensation AudioContext::makeExportCompensation(const std::map<TrackId, size_t>& trackIndexById,
                                                                                          const OutputSpec& spec)
 {
     PathLatencies latencies = collectLatencies();
@@ -659,7 +659,7 @@ soundtrack::ParallelSoundTrackWriter::Compensation AudioContext::makeExportCompe
         fx->clearBypassLines();
     }
 
-    soundtrack::ParallelSoundTrackWriter::Compensation compensation;
+    soundtrack::ExportCompensation compensation;
     compensation.trackDelays.assign(trackIndexById.size(), 0);
     for (const auto& [trackId, index] : trackIndexById) {
         auto it = plan.trackDelays.find(trackId);

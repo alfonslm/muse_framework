@@ -24,9 +24,9 @@
 
 #include "audionode.h"
 
-#include <vector>
+#include <vector> //! FontDaw (FD-232)
 
-#include "../dsp/compensationdelay.h"
+#include "../dsp/compensationdelay.h" //! FontDaw (FD-232)
 #include "../../ifxprocessor.h"
 #include "../../iplayhead.h"
 
@@ -83,6 +83,8 @@ protected:
 
     IFxProcessorPtr m_fxProcessor;
 
+    PlayheadPositionPtr m_playheadPosition;
+
     //! FontDaw (FD-232)
     std::unique_ptr<dsp::CompensationDelay> m_bypassLine;
     dsp::CompensationDelay::RingPtr m_pendingBypassRing;
@@ -90,7 +92,6 @@ protected:
     samples_t m_pendingBypassDelay = 0;
     samples_t m_pendingBypassBlock = 0;
     std::vector<float> m_bypassScratch;
-    PlayheadPositionPtr m_playheadPosition;
 };
 
 using FxNodePtr = std::shared_ptr<FxNode>;

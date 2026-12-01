@@ -65,10 +65,6 @@ public:
     void takeBypassLinesFrom(const FxChain& old);
 
 private:
-    //! FontDaw (FD-232): the chain's nodes are not its input (rebuild() links them among themselves), so the
-    //! spec is passed on here: each effect then runs its setup again (e.g. at an export's sample rate)
-    void onOutputSpecChanged(const OutputSpec& spec) override;
-
     void rebuild() override;
     void doSelfProcess(float* buffer, samples_t samplesPerChannel) override;
 
@@ -79,6 +75,10 @@ private:
 
     bool m_shouldProcessDuringSilence = false;
     async::Channel<bool> m_shouldProcessDuringSilenceChanged;
+
+    //! FontDaw (FD-232): the chain's nodes are not its input (rebuild() links them among themselves), so the
+    //! spec is passed on here: each effect then runs its setup again (e.g. at an export's sample rate)
+    void onOutputSpecChanged(const OutputSpec& spec) override;
 };
 
 using FxChainPtr = std::shared_ptr<FxChain>;
