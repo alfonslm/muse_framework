@@ -145,7 +145,7 @@ Ret SoundTrackWriter::writeStreaming()
         rpcChannel()->process();
     }
 
-    // TODO(FontDaw F3 PDC) Latency trim (setLatencyTrim): render m_dataSamples + m_latencyTrim frames from
+    // TODO(FontDaw FD-232 PDC) Latency trim (setLatencyTrim): render m_dataSamples + m_latencyTrim frames from
     // the source and encode only the frames from m_latencyTrim on (a block that straddles the boundary
     // encodes its tail part); the peak is measured on encoded frames only. Progress counts rendered frames.
     // Phase 2: actual audio data

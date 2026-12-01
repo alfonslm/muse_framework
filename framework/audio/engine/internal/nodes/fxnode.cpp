@@ -79,7 +79,7 @@ void FxNode::onOutputSpecChanged(const OutputSpec& spec)
     m_fxProcessor->setOutputSpec(spec);
 }
 
-// TODO(FontDaw F3 PDC) Bypass keeps the latency (design, "Bypass, mute and solo"): override process() so
+// TODO(FontDaw FD-232 PDC) Bypass keeps the latency (design, "Bypass, mute and solo"): override process() so
 // that, when bypassed, the input is delayed by the processor's latency through a
 // dsp::CompensationDelay instead of passing straight through. The chain's latency then does not
 // change on a bypass toggle, so no other track moves and the switch is a clean A/B at the same

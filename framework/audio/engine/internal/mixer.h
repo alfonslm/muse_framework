@@ -90,7 +90,7 @@ private:
         TrackChainPtr chain;
         std::vector<float> buffer;
         bool processed = false;
-        // TODO(FontDaw F3 PDC) `std::unique_ptr<dsp::CompensationDelay> compensation;` per track and per aux
+        // TODO(FontDaw FD-232 PDC) `std::unique_ptr<dsp::CompensationDelay> compensation;` per track and per aux
         // (trackDelays / auxDelays of the plan), plus one `m_dryCompensation` for the dry sum (dryDelay)
         // and `void applyCompensation(const CompensationPlan&)` (engine thread: prepare + setDelay) and
         // `void clearCompensation()` (requestClear on every line). `latencySamples()` returns the applied

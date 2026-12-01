@@ -61,7 +61,7 @@ public:
     //! NOTE Clears internal audio state (reverb tails, compressor envelopes, delay lines) so the
     //! next processed block starts from silence, e.g. between two files of a multi-file export.
     virtual void resetState() {}
-    // TODO(FontDaw F3 PDC) Latency: `virtual samples_t latencySamples() const { return 0; }` (frames of delay the
+    // TODO(FontDaw FD-232 PDC) Latency: `virtual samples_t latencySamples() const { return 0; }` (frames of delay the
     // processor adds; built-in effects report 0) and `virtual async::Notification latencyChanged() const`
     // (sent on the engine thread when the value changes, e.g. a VST3 plugin's kLatencyChanged or the
     // plugin finishing loading). Read on the engine thread only; implementations keep it in an atomic.

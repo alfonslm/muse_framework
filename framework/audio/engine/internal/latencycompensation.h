@@ -20,7 +20,7 @@
  */
 #pragma once
 
-// TODO(FontDaw F3 PDC) Skeleton of the compensation plan (feature #72, FD-232). Declarations only:
+// TODO(FontDaw FD-232 PDC) Skeleton of the compensation plan (feature #72, FD-232). Declarations only:
 // nothing includes this file yet. Design: app repository, docs/fontdaw/design/delay-compensation/.
 
 #include <map>

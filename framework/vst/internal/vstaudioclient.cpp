@@ -636,7 +636,7 @@ void VstAudioClient::updateProcessSetup()
         traceProcessSetup(setup);
     }
 
-    // TODO(FontDaw F3 PDC) After setupProcessing, store processor->getLatencySamples() in an atomic
+    // TODO(FontDaw FD-232 PDC) After setupProcessing, store processor->getLatencySamples() in an atomic
     // m_latencySamples (read by VstFxProcessor / VstSynthesiser::latencySamples) and notify when it
     // changed. Also `void requeryLatency()` for kLatencyChanged: read it again, no deactivation (the
     // audio thread may be processing the plugin; a getter is safe, setActive is not).

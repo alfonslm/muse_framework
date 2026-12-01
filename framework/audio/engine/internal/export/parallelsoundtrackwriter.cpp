@@ -581,7 +581,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         return false;
     }
 
-    // TODO(FontDaw F3 PDC) As in Mixer::process: each track's block goes through its CompensationDelay
+    // TODO(FontDaw FD-232 PDC) As in Mixer::process: each track's block goes through its CompensationDelay
     // (trackDelays, one line per track, made in write() on the engine thread), sends are taken after
     // it, the dry sum is delayed by dryDelay and each aux output by its auxDelays entry (lines per
     // worker, like the aux copies, cleared with resetState). The loop runs trim frames longer and

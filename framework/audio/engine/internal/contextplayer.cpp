@@ -111,7 +111,7 @@ void ContextPlayer::forward(const TimePosition& delta)
     if (anchor.presentationTimeNs == PlaybackPositionAnchor::IMMEDIATE) {
         anchor.presentationTimeNs = steadyClockNowNs();
     }
-    // TODO(FontDaw F3 PDC) Playhead: the block is heard plan.total frames later than the driver says, so add
+    // TODO(FontDaw FD-232 PDC) Playhead: the block is heard plan.total frames later than the driver says, so add
     // m_compensationLatency (an atomic set by AudioContext on the engine thread) converted to ns.
     // The estimator treats a change of it as an offset jump and follows it.
     anchor.epoch = m_anchorEpoch.load(std::memory_order_relaxed);

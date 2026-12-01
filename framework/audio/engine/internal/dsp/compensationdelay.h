@@ -20,7 +20,7 @@
  */
 #pragma once
 
-// TODO(FontDaw F3 PDC) Skeleton of the delay line used by plugin delay compensation (feature #72,
+// TODO(FontDaw FD-232 PDC) Skeleton of the delay line used by plugin delay compensation (feature #72,
 // FD-232). Declarations only: nothing includes this file yet. The design is in the app repository,
 // docs/fontdaw/design/delay-compensation/README.md.
 

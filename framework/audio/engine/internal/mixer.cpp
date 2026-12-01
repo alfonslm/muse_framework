@@ -139,7 +139,7 @@ void Mixer::onModeChanged(const ProcessMode mode)
     }
 }
 
-// TODO(FontDaw F3 PDC) Delay compensation in process():
+// TODO(FontDaw FD-232 PDC) Delay compensation in process():
 // - in processChannel (per track, possibly on a pool worker): after chain->process, run the
 //   track's CompensationDelay; a track counts as audible while !isChainSilent || hasOutput(), so a
 //   silent or muted track keeps draining its line (muted tracks stay in trackMax, so mute and solo

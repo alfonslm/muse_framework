@@ -503,7 +503,7 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     track.params.fxChain = fxChain->fxChainSpec();
 }
 
-// TODO(FontDaw F3 PDC) `void updateLatencyCompensation()` (engine thread): collect PathLatencies from
+// TODO(FontDaw FD-232 PDC) `void updateLatencyCompensation()` (engine thread): collect PathLatencies from
 // m_tracks (aux by type) and the master fx chain via latencySamples(), makeCompensationPlan() with
 // the cap at the current sample rate, and if it differs from the applied one: m_mixer->
 // applyCompensation(plan), m_player->setCompensationLatency(plan.total), the automation offsets
@@ -1152,7 +1152,7 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice,
     //! FontDaw (FD-218): the export renders through the master chain (master fx, master fader),
     //! as it is heard; the writer measures the clip warning's peak after it. Mastering mode's
     //! clamp is not in the chain (see doSelfProcess), so the export keeps float headroom (FD-216)
-    // TODO(FontDaw F3 PDC) Export trim: inside the operation, after setMode(PlayingOffline), call
+    // TODO(FontDaw FD-232 PDC) Export trim: inside the operation, after setMode(PlayingOffline), call
     // updateLatencyCompensation() (a plugin may report another latency offline) and
     // m_mixer->clearCompensation(), then writer->setLatencyTrim(plan.total): the writer renders
     // total extra frames and drops the first total, so the file starts at time 0 and keeps its end.
@@ -1269,7 +1269,7 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetL
         files.push_back(std::move(file));
     }
 
-    // TODO(FontDaw F3 PDC) Multi-file export: pass the applied plan (trackDelays, auxDelays, dryDelay, and the
+    // TODO(FontDaw FD-232 PDC) Multi-file export: pass the applied plan (trackDelays, auxDelays, dryDelay, and the
     // trim mixerLatency; + master when FD-218 step 2 sends the files through the master) in the
     // writer options, so every file uses the project's one plan and stems line up with each other
     // and with the single-file export.

@@ -68,7 +68,7 @@ void VstFxProcessor::init(const audio::OutputSpec& spec)
     });
 }
 
-// TODO(FontDaw F3 PDC) latencySamples() returns the client's atomic (0 until m_inited); latencyChanged() fires
+// TODO(FontDaw FD-232 PDC) latencySamples() returns the client's atomic (0 until m_inited); latencyChanged() fires
 // when the client's value changes and once when the plugin finishes loading.
 AudioFxType VstFxProcessor::type() const
 {
