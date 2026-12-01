@@ -81,6 +81,8 @@ private:
     void handleOutputDeviceChange();
     bool switchToDefaultAudioDriver(IAudioDriver::Spec* activeSpec = nullptr);
     bool reopenWithSpec(const IAudioDriver::Spec& spec);
+    AudioDeviceID fallbackOutputDevice() const; // FontDaw (FD-229)
+    bool isOutputDeviceAvailable(const AudioDeviceID& deviceId) const; // FontDaw (FD-229)
     void updateOutputSpec();
 
     IAudioDriver::Callback m_callback;

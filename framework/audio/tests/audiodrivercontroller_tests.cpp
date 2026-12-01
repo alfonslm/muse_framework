@@ -188,6 +188,19 @@ protected:
         });
     }
 
+    //! FontDaw (FD-229): the devices the driver lists, and the device the user chose
+    void givenDevices(Driver& driver, const AudioDeviceList& devices)
+    {
+        ON_CALL(*driver.mock, availableOutputDevices())
+        .WillByDefault(Return(devices));
+    }
+
+    void givenSavedDevice(const AudioDeviceID& deviceId)
+    {
+        ON_CALL(*m_configuration, audioOutputDeviceId())
+        .WillByDefault(Return(deviceId));
+    }
+
     void notifyDevicesChanged(Driver& driver)
     {
         driver.availableOutputDevicesChanged.notify();
@@ -229,8 +242,9 @@ TEST_F(Audio_AudioDriverControllerTests, Open_OpensRequestedDeviceOnCurrentDrive
     EXPECT_CALL(*m_currentDriver->mock, init());
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
 
-    //! [THEN] The device is saved and its output spec is sent to the engine
-    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(HEADPHONES));
+    //! [THEN] The output spec is sent to the engine; the saved device is left as it is (FD-229)
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
+    .Times(0);
     EXPECT_CALL(*m_rpcChannel, send(SetOutputSpecRequest(DESIRED_OUTPUT_SPEC), _));
 
     int outputDeviceChangedCount = 0;
@@ -375,8 +389,9 @@ TEST_F(Audio_AudioDriverControllerTests, ChangeCurrentAudioDriver_OpensDefaultDe
     EXPECT_CALL(*newDriver->mock, init());
     EXPECT_CALL(*newDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DEFAULT_OUTPUT_SPEC), _));
 
-    //! [THEN] The new driver is saved
+    //! [THEN] The new driver is saved, and the device is reset to the system default (FD-229)
     EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(NEW_DRIVER_NAME));
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(AudioDeviceID(DEFAULT_DEVICE_ID)));
 
     int currentAudioDriverChangedCount = 0;
     countNotifications(m_controller->currentAudioDriverChanged(), currentAudioDriverChangedCount);
@@ -472,8 +487,9 @@ TEST_F(Audio_AudioDriverControllerTests, SelectOutputDevice_RestoresPreviousDevi
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
 
-    //! [THEN] The headphones are saved
-    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(HEADPHONES));
+    //! [THEN] The saved device isn't changed (FD-229)
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
+    .Times(0);
 
     //! [WHEN] Selecting the speakers
     bool ok = m_controller->selectOutputDevice(SPEAKERS);
@@ -534,8 +550,9 @@ TEST_F(Audio_AudioDriverControllerTests, SelectOutputDevice_RestoresLastValidSpe
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
 
-    //! [THEN] The headphones are saved
-    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(HEADPHONES));
+    //! [THEN] The saved device isn't changed (FD-229)
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
+    .Times(0);
 
     //! [WHEN] Selecting the speakers
     bool ok = m_controller->selectOutputDevice(SPEAKERS);
@@ -873,5 +890,141 @@ TEST_F(Audio_AudioDriverControllerTests, ChangeSampleRate_OnlySaves_WhenDriverIs
 
     //! [THEN] The controller stays closed
     EXPECT_FALSE(m_controller->isOpened());
+}
+
+//! FontDaw (FD-229): a missing device falls back to the system default, and the user's choice is kept
+
+TEST_F(Audio_AudioDriverControllerTests, Open_FallsBackToSystemDefault_AndKeepsSavedDevice_WhenSavedDeviceIsMissing)
+{
+    //! [GIVEN] The headphones were chosen, but they are not connected
+    givenSavedDevice(HEADPHONES);
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" }, { SPEAKERS, "Speakers" } });
+    ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _))
+    .WillByDefault(Return(false));
+
+    //! [GIVEN] The driver names a concrete device as its default (as WASAPI does)
+    ON_CALL(*m_currentDriver->mock, defaultDevice())
+    .WillByDefault(Return(SPEAKERS));
+
+    //! [THEN] The "System default" entry is opened, not the driver's concrete default device
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DESIRED_OUTPUT_SPEC), _));
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _))
+    .Times(0);
+
+    //! [THEN] The headphones stay the saved device
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
+    .Times(0);
+
+    //! [WHEN] Opening the headphones
+    bool ok = m_controller->open(makeSpec(HEADPHONES), nullptr);
+    async::processMessages();
+
+    //! [THEN] The system default is the active device
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
+}
+
+TEST_F(Audio_AudioDriverControllerTests, Open_FallsBackToDriverDefaultDevice_WhenThereIsNoSystemDefaultEntry)
+{
+    //! [GIVEN] A driver without a "System default" entry (as ASIO), and the headphones can't be opened
+    givenDevices(*m_currentDriver, { { SPEAKERS, "Speakers" } });
+    ON_CALL(*m_currentDriver->mock, defaultDevice())
+    .WillByDefault(Return(SPEAKERS));
+    ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _))
+    .WillByDefault(Return(false));
+
+    //! [THEN] The driver's default device is opened
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _));
+
+    //! [WHEN] Opening the headphones
+    bool ok = m_controller->open(makeSpec(HEADPHONES), nullptr);
+    async::processMessages();
+
+    //! [THEN] The speakers are the active device
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(m_controller->outputDevice(), SPEAKERS);
+}
+
+TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_KeepsSavedDevice_WhenActiveDeviceIsGone)
+{
+    //! [GIVEN] The headphones were chosen and are opened
+    givenSavedDevice(HEADPHONES);
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" }, { HEADPHONES, "Headphones" } });
+    givenOpened(HEADPHONES);
+
+    //! [GIVEN] The headphones are unplugged
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" } });
+    ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _))
+    .WillByDefault(Return(false));
+
+    //! [THEN] The system default is opened, and the headphones stay the saved device
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DESIRED_OUTPUT_SPEC), _));
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
+    .Times(0);
+
+    //! [WHEN] The device list changes
+    notifyDevicesChanged(*m_currentDriver);
+
+    //! [THEN] The system default is the active device
+    EXPECT_TRUE(m_controller->isOpened());
+    EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
+}
+
+TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_ReturnsToSavedDevice_WhenItIsAvailableAgain)
+{
+    //! [GIVEN] The headphones were chosen, but the system default is open because they were missing
+    givenSavedDevice(HEADPHONES);
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" } });
+    givenOpened(DEFAULT_DEVICE_ID);
+
+    //! [GIVEN] The headphones are plugged in again
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" }, { HEADPHONES, "Headphones" } });
+
+    //! [THEN] The headphones are opened
+    EXPECT_CALL(*m_currentDriver->mock, close());
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
+
+    //! [WHEN] The device list changes
+    notifyDevicesChanged(*m_currentDriver);
+
+    //! [THEN] The headphones are the active device
+    EXPECT_TRUE(m_controller->isOpened());
+    EXPECT_EQ(m_controller->outputDevice(), HEADPHONES);
+}
+
+TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_StaysOnSystemDefault_WhileSavedDeviceIsMissing)
+{
+    //! [GIVEN] The headphones were chosen, but the system default is open because they are missing
+    givenSavedDevice(HEADPHONES);
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" } });
+    givenOpened(DEFAULT_DEVICE_ID);
+
+    //! [THEN] The system default is reopened, the headphones aren't tried
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DESIRED_OUTPUT_SPEC), _));
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _))
+    .Times(0);
+
+    //! [WHEN] The device list changes (another device, or the OS default changed)
+    notifyDevicesChanged(*m_currentDriver);
+
+    //! [THEN] The system default is the active device
+    EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
+}
+
+TEST_F(Audio_AudioDriverControllerTests, SelectOutputDevice_SavesSystemDefault_WhenUserChoosesIt)
+{
+    //! [GIVEN] The headphones are opened
+    givenOpened(HEADPHONES);
+
+    //! [THEN] The system default is saved, as the user's choice
+    EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(AudioDeviceID(DEFAULT_DEVICE_ID)));
+
+    //! [WHEN] Selecting the system default
+    bool ok = m_controller->selectOutputDevice(DEFAULT_DEVICE_ID);
+    async::processMessages();
+
+    //! [THEN] The system default is the active device
+    EXPECT_TRUE(ok);
+    EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
 }
 }

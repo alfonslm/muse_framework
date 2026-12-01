@@ -22,6 +22,7 @@
 #ifndef MUSE_AUDIO_OSXAUDIODRIVER_H
 #define MUSE_AUDIO_OSXAUDIODRIVER_H
 
+#include <atomic>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -57,6 +58,7 @@ public:
     AudioDeviceList availableOutputDevices() const override;
     async::Notification availableOutputDevicesChanged() const override;
     void updateDeviceMap();
+    void defaultOutputDeviceChanged(); // FontDaw (FD-229)
 
     std::vector<samples_t> availableOutputDeviceBufferSizes() const override;
     std::vector<sample_rate_t> availableOutputDeviceSampleRates() const override;
@@ -66,6 +68,7 @@ private:
     static void logError(const std::string message, OSStatus error);
 
     void initDeviceMapListener();
+    void removeListeners(); // FontDaw (FD-229)
     bool audioQueueSetDeviceName(const AudioDeviceID& deviceId);
     void doClose();
 
@@ -79,6 +82,7 @@ private:
     std::map<unsigned int, std::string> m_outputDevices = {}, m_inputDevices = {};
     mutable std::mutex m_devicesMutex;
     async::Notification m_availableOutputDevicesChanged;
+    std::atomic<bool> m_followsSystemDefault { false }; // FontDaw (FD-229): read on CoreAudio's notification thread
 };
 }
 #endif // MUSE_AUDIO_OSXAUDIODRIVER_H
