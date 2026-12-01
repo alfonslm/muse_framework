@@ -503,17 +503,20 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     track.params.fxChain = fxChain->fxChainSpec();
 }
 
-// TODO(FontDaw FD-232 PDC) `void updateLatencyCompensation()` (engine thread): pull PathLatencies (tracks
-// and auxes from their chains' latencySamples(), master = the master FX CHAIN only, never the
-// master TrackChain), makeCompensationPlan() with the per-stage cap at the current sample rate. If
-// it differs from the applied one: mixer->prepareCompensation() (allocation, outside any
-// operation), then exec(QuickOperation) { applyCompensation; FxNode bypass delays;
-// m_player->setCompensationLatency(total) }, then free the returned rings; LOGW when capped.
-// Called from doAddTrack, removeTrack, addAuxTrack, onFxChainParamsChanged, onSourceParamsChanged,
-// onOutputSpecChanged, and from the engine worker loop when a plugin's latency-changed flag is set
-// (polled there; nothing is notified from the audio thread). Seek and user stop call
-// clearCompensation (inside the seek's own operation); pause, resume and the natural end do not,
-// so the lines drain. Automation offset (AutomationControlNode): deferred, see the design (5b).
+// TODO(FontDaw FD-232 PDC) `void updateLatencyCompensation(ApplyIn in)` (engine thread): pull PathLatencies
+// (tracks and auxes from their chains' latencySamples(), master = the master FX CHAIN only, never
+// the master TrackChain), makeCompensationPlan() with the per-stage cap at the current sample rate;
+// replan only when a value differs. If the plan differs: mixer->prepareCompensation() (allocation,
+// outside the apply), then apply {applyCompensation; FxNode bypass delays;
+// m_player->setCompensationLatency(total)}; keep the replaced rings until the next plan or tick
+// (S-d); LOGW when capped. N1: ApplyIn::RunningOperation applies by a DIRECT call (doAddTrack,
+// removeTrack, addAuxTrack, onFxChainParamsChanged, onSourceParamsChanged, onOutputSpecChanged,
+// the exports: they already run inside a LongOperation; a nested execOperation would flip the type
+// to Quick and back and let the callback process a graph being changed). ApplyIn::OwnQuickOperation
+// (the poll, callers outside any operation) wraps only the apply in exec(QuickOperation).
+// kLatencyChanged in two steps (S-a): op 1 restarts the plugin and reads; plan and allocate
+// outside; op 2 applies. Seek and user stop clear the lines; pause, resume and the end do not.
+// Automation offset: deferred (5b).
 void AudioContext::onAuxSendsParamsChanged(Track& track, const AuxSendsParams& params)
 {
     ONLY_AUDIO_ENGINE_THREAD;
