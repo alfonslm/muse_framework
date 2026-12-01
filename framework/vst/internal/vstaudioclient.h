@@ -21,6 +21,7 @@
  */
 #pragma once
 
+#include <atomic>
 #include <utility>
 #include <vector>
 
@@ -62,6 +63,13 @@ public:
 
     void flushSound();
 
+    //! FontDaw (FD-232): the plugin's latency, read after each setup and activation; safe from any thread
+    audio::samples_t latencySamples() const;
+    //! FontDaw (FD-232): the plugin asked for a restart because its latency changed (kLatencyChanged)
+    bool latencyRestartRequested() const;
+    //! FontDaw (FD-232): the VST3 sequence for kLatencyChanged. Call only while the plugin is not processing
+    void restartForLatencyChange();
+
     //! NOTE Volume gain changes within one process() call: {sample offset in the call, new gain}, sorted by offset.
     //! The volume gain is applied to the plugin's output by us, not by the plugin, so a gain change doesn't
     //! need its own plugin process() call. After the call, the volume gain is the last gain of the list
@@ -99,6 +107,7 @@ private:
     void processOutputEvents();
 
     void ensureActivity();
+    void readLatency();
     void disableActivity();
 
     //! A process() call with no samples (VST3 allows it for state changes): tells the plugin the transport
@@ -122,6 +131,7 @@ private:
     void traceAfterProcess(audio::samples_t samplesPerChannel);
 
     bool m_isActive = false;
+    std::atomic<audio::samples_t> m_latencySamples { 0 };
     bool m_isOffline = false;
     muse::audio::gain_t m_volumeGain = 1.f; // 0.0 - 1.0
 

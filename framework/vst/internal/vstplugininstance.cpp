@@ -619,3 +619,15 @@ async::Channel<muse::audio::AudioUnitConfig> VstPluginInstance::pluginSettingsCh
 
     return m_pluginSettingsChanges;
 }
+
+bool VstPluginInstance::latencyRestartRequested() const
+{
+    return m_componentHandlerPtr && m_componentHandlerPtr->latencyRestartRequested();
+}
+
+void VstPluginInstance::clearLatencyRestartRequest()
+{
+    if (m_componentHandlerPtr) {
+        m_componentHandlerPtr->clearLatencyRestartRequest();
+    }
+}

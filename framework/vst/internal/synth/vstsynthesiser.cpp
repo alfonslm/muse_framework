@@ -336,3 +336,21 @@ samples_t VstSynthesiser::process(float* buffer, samples_t samplesPerChannel)
 
     return processedSamples;
 }
+
+//! FontDaw (FD-232): 0 until the plugin has loaded
+muse::audio::samples_t VstSynthesiser::latencySamples() const
+{
+    return m_inited ? m_vstAudioClient->latencySamples() : 0;
+}
+
+bool VstSynthesiser::latencyRestartRequested() const
+{
+    return m_inited && m_vstAudioClient->latencyRestartRequested();
+}
+
+void VstSynthesiser::restartForLatencyChange()
+{
+    if (m_inited) {
+        m_vstAudioClient->restartForLatencyChange();
+    }
+}

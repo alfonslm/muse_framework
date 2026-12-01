@@ -45,6 +45,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/enginerpccontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/playback_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/masterclip_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/latencycompensation_tests.cpp
 )
 
 # FontDaw: these test the WAV encoder and the sound track writer, which are built only with audio export
@@ -53,6 +54,7 @@ if (MUSE_MODULE_AUDIO_EXPORT)
         ${CMAKE_CURRENT_LIST_DIR}/wavencoder_tests.cpp
         ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
         ${CMAKE_CURRENT_LIST_DIR}/exportmasterchain_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/delaycompensation_tests.cpp
         )
 endif()
 

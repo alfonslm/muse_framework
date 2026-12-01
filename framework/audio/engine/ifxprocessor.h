@@ -61,6 +61,18 @@ public:
     //! NOTE Clears internal audio state (reverb tails, compressor envelopes, delay lines) so the
     //! next processed block starts from silence, e.g. between two files of a multi-file export.
     virtual void resetState() {}
+
+    //! FontDaw (FD-232): plugin delay compensation.
+    //! The delay, in frames, that this processor adds to the signal. Read on the engine thread only.
+    virtual samples_t latencySamples() const { return 0; }
+
+    //! FontDaw (FD-232): true while the processor asks to be restarted because its latency changed
+    //! (VST3 kLatencyChanged). Polled by the engine; never sends anything, so it is safe to set from any thread.
+    virtual bool latencyRestartRequested() const { return false; }
+
+    //! FontDaw (FD-232): deactivates and reactivates, then reads the latency again (the VST3 sequence for
+    //! kLatencyChanged) and clears the request. Called inside an engine operation, while nothing is processing.
+    virtual void restartForLatencyChange() {}
 };
 
 using IFxProcessorPtr = std::shared_ptr<IFxProcessor>;

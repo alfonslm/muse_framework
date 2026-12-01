@@ -67,6 +67,8 @@ public:
     async::Channel<secs_t> playbackPositionChanged() const override;
 
     PlaybackPositionAnchor playbackPositionAnchor() const override;
+
+    void setCompensationLatency(samples_t frames);
     async::Channel<PlaybackPositionAnchor> playbackPositionAnchorChanged() const override;
 
     // IPlayhead interface
@@ -122,6 +124,7 @@ private:
     //! and read to stamp the rendered blocks (processing thread)
     async::Channel<PlaybackPositionAnchor> m_anchorChanged;
     std::atomic<uint32_t> m_anchorEpoch = 0;
+    std::atomic<samples_t> m_compensationLatency = 0; //!< FontDaw (FD-232)
 
     secs_t m_timeDuration = 0.;
     secs_t m_countDown = 0.;

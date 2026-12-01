@@ -102,6 +102,8 @@ void SignalNode::updateSignalValue(const audioch_t ch, const float newPeak)
     m_shouldNotifyAboutChanges = true;
 }
 
+//! FontDaw (FD-232): a track's meter measures here, before the mixer's delay compensation, so it leads
+//! what is heard by that track's delay; the master meter is after it. Left so for 0.1.2 (owner, 1 December 2026)
 void SignalNode::notifyAboutChanges()
 {
     //! NOTE No level meter updates while rendering offline (export): it runs much faster than

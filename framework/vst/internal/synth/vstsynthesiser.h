@@ -66,6 +66,11 @@ public:
     void setOutputSpec(const audio::OutputSpec& spec) override;
     muse::audio::samples_t process(float* buffer, muse::audio::samples_t samplesPerChannel) override;
 
+    //! FontDaw (FD-232): plugin delay compensation
+    audio::samples_t latencySamples() const override;
+    bool latencyRestartRequested() const override;
+    void restartForLatencyChange() override;
+
 private:
 
     void toggleVolumeGain(const bool isActive);

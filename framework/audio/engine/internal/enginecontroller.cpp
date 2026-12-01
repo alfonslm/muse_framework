@@ -118,3 +118,8 @@ void EngineController::process(float* stream, unsigned samplesPerChannel, int64_
 {
     audioEngine()->process(stream, samplesPerChannel, blockPresentationTimeNs);
 }
+
+void EngineController::pollLatencyChanges()
+{
+    audioEngine()->pollLatencyChanges();
+}

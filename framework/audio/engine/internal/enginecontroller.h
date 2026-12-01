@@ -49,6 +49,9 @@ public:
     EngineController(std::shared_ptr<rpc::IRpcChannel> rpcChannel);
 
     void onStartRunning() override;
+
+    //! FontDaw (FD-232): called on each engine worker tick
+    void pollLatencyChanges();
     void init(const OutputSpec& outputSpec, const AudioEngineConfig& conf) override;
     void deinit() override;
 

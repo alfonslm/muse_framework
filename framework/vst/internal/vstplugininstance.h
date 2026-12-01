@@ -97,6 +97,9 @@ public:
 
     async::Channel<muse::audio::AudioUnitConfig> pluginSettingsChanged() const override;
 
+    bool latencyRestartRequested() const override;
+    void clearLatencyRestartRequest() override;
+
 private:
     struct Resources {
         muse::audio::AudioResourceId resourceId;

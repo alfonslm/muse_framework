@@ -62,6 +62,11 @@ public:
 
     void clearCache() override;
 
+    //! FontDaw (FD-232): the instrument's latency (a VST instrument's own; built-in synths 0)
+    samples_t latencySamples() const override;
+    bool latencyRestartRequested() const override;
+    void restartForLatencyChange() override;
+
 private:
     struct SynthCtx
     {

@@ -67,5 +67,9 @@ public:
     virtual void updatePluginConfig(const muse::audio::AudioUnitConfig& config) = 0;
     virtual void refreshConfig() = 0;
     virtual async::Channel<muse::audio::AudioUnitConfig> pluginSettingsChanged() const = 0;
+
+    //! FontDaw (FD-232): the plugin asked for a restart because its latency changed (kLatencyChanged)
+    virtual bool latencyRestartRequested() const { return false; }
+    virtual void clearLatencyRestartRequest() {}
 };
 }

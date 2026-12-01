@@ -23,6 +23,10 @@
 #pragma once
 
 #include "audionode.h"
+
+#include <vector>
+
+#include "../dsp/compensationdelay.h"
 #include "../../ifxprocessor.h"
 #include "../../iplayhead.h"
 
@@ -51,6 +55,25 @@ public:
     bool isReady() const;
     void resetState();
 
+    //! FontDaw (FD-232): the processor's latency, bypassed or not (a bypassed node keeps it)
+    samples_t latencySamples() const override;
+    bool latencyRestartRequested() const override;
+    void restartForLatencyChange() override;
+
+    //! FontDaw (FD-232): a bypassed node keeps its processor's latency by delaying its input through this
+    //! line, which is fed every block while the processor is latent, so a toggle never starts empty.
+    //! prepare: engine thread, outside any operation (allocates); apply: inside an engine operation
+    void prepareBypassLine(const OutputSpec& spec, samples_t maxBlockFrames);
+    void applyBypassLine(const OutputSpec& spec);
+    void collectGarbage();
+    void clearBypassLine();
+    //! A new chain made for the same processor (e.g. on a bypass toggle) takes over the old node's line,
+    //! so the delayed signal stays continuous. Engine thread, while nothing is processing
+    const IFxProcessorPtr& processor() const { return m_fxProcessor; }
+    void takeBypassLineFrom(FxNode& other);
+
+    void process(float* buffer, samples_t samplesPerChannel) override;
+
 protected:
 
     void onModeChanged(const ProcessMode mode) override;
@@ -59,6 +82,14 @@ protected:
     void doSelfProcess(float* buffer, samples_t samplesPerChannel) override;
 
     IFxProcessorPtr m_fxProcessor;
+
+    //! FontDaw (FD-232)
+    std::unique_ptr<dsp::CompensationDelay> m_bypassLine;
+    dsp::CompensationDelay::RingPtr m_pendingBypassRing;
+    dsp::CompensationDelay::RingPtr m_retiredBypassRing;
+    samples_t m_pendingBypassDelay = 0;
+    samples_t m_pendingBypassBlock = 0;
+    std::vector<float> m_bypassScratch;
     PlayheadPositionPtr m_playheadPosition;
 };
 
