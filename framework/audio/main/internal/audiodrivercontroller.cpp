@@ -79,7 +79,7 @@ void AudioDriverController::setNewDriver(IAudioDriverPtr newDriver)
             m_activeSpecChanged.send(spec);
 
             //! FontDaw: the saved device is the user's choice and is not overwritten here: a driver also
-            //! reports the device it fell back to (FD-229). It is saved where the user chooses a device
+            //! reports the device it fell back to (FD-230). It is saved where the user chooses a device
             //! (selectOutputDevice, changeCurrentAudioDriver).
             async::Async::call(this, [this]() {
                 m_outputDeviceChanged.notify();
@@ -141,7 +141,7 @@ void AudioDriverController::changeCurrentAudioDriver(const std::string& name)
         LOGW() << "No devices for " << name;
     }
 
-    //! FontDaw: choosing another driver resets the device to the system default (FD-229)
+    //! FontDaw: choosing another driver resets the device to the system default (FD-230)
     configuration()->setAudioOutputDeviceId(DEFAULT_DEVICE_ID);
     configuration()->setCurrentAudioDriverName(name);
     m_currentAudioDriverChanged.notify();
@@ -256,14 +256,14 @@ bool AudioDriverController::selectOutputDevice(const AudioDeviceID& deviceId)
 
     bool ok = reopenWithSpec(spec);
     if (ok) {
-        //! FontDaw: only the user's choice is saved, never a fallback (FD-229)
+        //! FontDaw: only the user's choice is saved, never a fallback (FD-230)
         configuration()->setAudioOutputDeviceId(deviceId);
     }
 
     return ok;
 }
 
-//! FontDaw (FD-229): the device to use when the requested one can't be opened. The "System default"
+//! FontDaw (FD-230): the device to use when the requested one can't be opened. The "System default"
 //! entry follows whatever the OS has selected, also when that changes later, so it is preferred over
 //! the concrete device the driver reports as default (WASAPI reports the default endpoint's ID).
 AudioDeviceID AudioDriverController::fallbackOutputDevice() const
@@ -312,7 +312,7 @@ void AudioDriverController::handleOutputDeviceChange()
         }
     }
 
-    //! FontDaw (FD-229): after a fallback, go back to the device the user chose once it is there again
+    //! FontDaw (FD-230): after a fallback, go back to the device the user chose once it is there again
     const AudioDeviceID savedDeviceId = configuration()->audioOutputDeviceId();
     if (!savedDeviceId.empty() && savedDeviceId != spec.deviceId && isOutputDeviceAvailable(savedDeviceId)) {
         LOGI() << "Saved output device is available again: " << savedDeviceId;

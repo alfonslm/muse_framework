@@ -188,7 +188,7 @@ protected:
         });
     }
 
-    //! FontDaw (FD-229): the devices the driver lists, and the device the user chose
+    //! FontDaw (FD-230): the devices the driver lists, and the device the user chose
     void givenDevices(Driver& driver, const AudioDeviceList& devices)
     {
         ON_CALL(*driver.mock, availableOutputDevices())
@@ -242,7 +242,7 @@ TEST_F(Audio_AudioDriverControllerTests, Open_OpensRequestedDeviceOnCurrentDrive
     EXPECT_CALL(*m_currentDriver->mock, init());
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
 
-    //! [THEN] The output spec is sent to the engine; the saved device is left as it is (FD-229)
+    //! [THEN] The output spec is sent to the engine; the saved device is left as it is (FD-230)
     EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
     .Times(0);
     EXPECT_CALL(*m_rpcChannel, send(SetOutputSpecRequest(DESIRED_OUTPUT_SPEC), _));
@@ -389,7 +389,7 @@ TEST_F(Audio_AudioDriverControllerTests, ChangeCurrentAudioDriver_OpensDefaultDe
     EXPECT_CALL(*newDriver->mock, init());
     EXPECT_CALL(*newDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DEFAULT_OUTPUT_SPEC), _));
 
-    //! [THEN] The new driver is saved, and the device is reset to the system default (FD-229)
+    //! [THEN] The new driver is saved, and the device is reset to the system default (FD-230)
     EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(NEW_DRIVER_NAME));
     EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(AudioDeviceID(DEFAULT_DEVICE_ID)));
 
@@ -487,7 +487,7 @@ TEST_F(Audio_AudioDriverControllerTests, SelectOutputDevice_RestoresPreviousDevi
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
 
-    //! [THEN] The saved device isn't changed (FD-229)
+    //! [THEN] The saved device isn't changed (FD-230)
     EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
     .Times(0);
 
@@ -550,7 +550,7 @@ TEST_F(Audio_AudioDriverControllerTests, SelectOutputDevice_RestoresLastValidSpe
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(SPEAKERS, DESIRED_OUTPUT_SPEC), _));
     EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, DESIRED_OUTPUT_SPEC), _));
 
-    //! [THEN] The saved device isn't changed (FD-229)
+    //! [THEN] The saved device isn't changed (FD-230)
     EXPECT_CALL(*m_configuration, setAudioOutputDeviceId(_))
     .Times(0);
 
@@ -892,7 +892,7 @@ TEST_F(Audio_AudioDriverControllerTests, ChangeSampleRate_OnlySaves_WhenDriverIs
     EXPECT_FALSE(m_controller->isOpened());
 }
 
-//! FontDaw (FD-229): a missing device falls back to the system default, and the user's choice is kept
+//! FontDaw (FD-230): a missing device falls back to the system default, and the user's choice is kept
 
 TEST_F(Audio_AudioDriverControllerTests, Open_FallsBackToSystemDefault_AndKeepsSavedDevice_WhenSavedDeviceIsMissing)
 {

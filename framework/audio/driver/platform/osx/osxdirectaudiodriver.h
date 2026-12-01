@@ -60,7 +60,7 @@ public:
     AudioDeviceList availableOutputDevices() const override;
     async::Notification availableOutputDevicesChanged() const override;
     void updateDeviceMap();
-    void defaultOutputDeviceChanged(); // FontDaw (FD-229)
+    void defaultOutputDeviceChanged(); // FontDaw (FD-230)
 
     std::vector<samples_t> availableOutputDeviceBufferSizes() const override;
     std::vector<sample_rate_t> availableOutputDeviceSampleRates() const override;
@@ -90,8 +90,8 @@ private:
 
     AudioWorkGroup m_audioWorkGroup;
     bool m_deviceMapListenerRegistered = false;
-    bool m_defaultDeviceListenerRegistered = false; // FontDaw (FD-229)
-    std::atomic<bool> m_followsSystemDefault { false }; // FontDaw (FD-229): read on CoreAudio's notification thread
+    bool m_defaultDeviceListenerRegistered = false; // FontDaw (FD-230)
+    std::atomic<bool> m_followsSystemDefault { false }; // FontDaw (FD-230): read on CoreAudio's notification thread
 };
 }
 #endif // MUSE_AUDIO_OSXDIRECTAUDIODRIVER_H

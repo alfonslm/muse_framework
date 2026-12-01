@@ -154,7 +154,7 @@ bool OSXAudioDriver::open(const Spec& spec, Spec* activeSpec)
         return false;
     }
 
-    //! FontDaw (FD-229): a device that can't be set is a failed open. The queue would otherwise play on
+    //! FontDaw (FD-230): a device that can't be set is a failed open. The queue would otherwise play on
     //! the default device while the active spec names the requested one.
     if (!audioQueueSetDeviceName(m_data->format.deviceId)) {
         AudioQueueDispose(m_data->audioQueue, true);
@@ -526,7 +526,7 @@ static OSStatus onDeviceListChanged(AudioObjectID inObjectID, UInt32 inNumberAdd
     return noErr;
 }
 
-//! FontDaw (FD-229): the OS default output device changed
+//! FontDaw (FD-230): the OS default output device changed
 static OSStatus onDefaultOutputDeviceChanged(AudioObjectID inObjectID, UInt32 inNumberAddresses,
                                              const AudioObjectPropertyAddress* inAddresses, void* inClientData)
 {
@@ -573,7 +573,7 @@ void OSXAudioDriver::initDeviceMapListener()
     }
 }
 
-//! FontDaw (FD-229): the listeners hold `this`; remove them before the driver is destroyed (a driver
+//! FontDaw (FD-230): the listeners hold `this`; remove them before the driver is destroyed (a driver
 //! is destroyed when the user switches to another one)
 void OSXAudioDriver::removeListeners()
 {

@@ -724,7 +724,7 @@ bool OSXDirectAudioDriver::open(const Spec& spec, Spec* activeSpec)
                                                       spec.output.audioChannelCount);
     m_data->format = spec;
     m_data->format.output = actualOutputSpec.value();
-    //! FontDaw (FD-229): "System default" stays "System default" in the active spec, so that it is not
+    //! FontDaw (FD-230): "System default" stays "System default" in the active spec, so that it is not
     //! turned into the device that happened to be the default when it was opened, and so that the
     //! driver can follow the OS default when it changes (see onDefaultOutputDeviceChanged)
     const bool followsSystemDefault = spec.deviceId.empty() || spec.deviceId == DEFAULT_DEVICE_ID;
@@ -993,7 +993,7 @@ static std::optional<OSXAudioDeviceID> getDefaultDeviceId(const std::function<vo
 
 UInt32 OSXDirectAudioDriver::osxDeviceId() const
 {
-    //! FontDaw (FD-229): the device that is open, also when it was opened as "System default"
+    //! FontDaw (FD-230): the device that is open, also when it was opened as "System default"
     if (isOpened()) {
         return m_data->deviceId;
     }
@@ -1044,7 +1044,7 @@ static OSStatus onDeviceListChanged(AudioObjectID inObjectID, UInt32 inNumberAdd
     return noErr;
 }
 
-//! FontDaw (FD-229): the OS default output device changed
+//! FontDaw (FD-230): the OS default output device changed
 static OSStatus onDefaultOutputDeviceChanged(AudioObjectID inObjectID, UInt32 inNumberAddresses,
                                              const AudioObjectPropertyAddress* inAddresses, void* inClientData)
 {
