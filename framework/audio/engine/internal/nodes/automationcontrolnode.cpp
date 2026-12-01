@@ -66,7 +66,7 @@ void AutomationControlNode::onOutputSpecChanged(const OutputSpec&)
     updateChannelGains(currentPos());
 }
 
-// TODO(FontDaw FD-232 PDC) Automation follows the audio: DEFERRED (design, 5b; owner to confirm). When built,
+// TODO(FontDaw FD-232 PDC) Automation follows the audio: deferred (5b; owner, 1 December 2026). When built,
 // read the automation at currentPosition - offset (the fx latency upstream), clamped at 0, after a
 // seek and across a loop wrap. FD-221's fix must run the position to duration + total.
 secs_t AutomationControlNode::currentPos() const
