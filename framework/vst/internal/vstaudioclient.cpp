@@ -768,6 +768,7 @@ void VstAudioClient::readLatency()
     m_latencySamples.store(latency, std::memory_order_release);
 }
 
+//! FontDaw (FD-232): the accessors of the latency and of the restart request
 audio::samples_t VstAudioClient::latencySamples() const
 {
     return m_latencySamples.load(std::memory_order_acquire);

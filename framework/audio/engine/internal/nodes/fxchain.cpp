@@ -184,6 +184,7 @@ void FxChain::resetState()
     }
 }
 
+//! FontDaw (FD-232): the bypass lines of the chain's nodes, and the spec passed on to them
 void FxChain::prepareBypassLines(const OutputSpec& spec, samples_t maxBlockFrames)
 {
     for (auto& node : m_nodes) {

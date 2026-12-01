@@ -132,6 +132,7 @@ Steinberg::tresult VstComponentHandler::restartComponent(Steinberg::int32 flags)
     return Steinberg::kResultOk;
 }
 
+//! FontDaw (FD-232): polled by the engine; cleared after the restart
 bool VstComponentHandler::latencyRestartRequested() const
 {
     return m_latencyRestartRequested.load(std::memory_order_acquire);

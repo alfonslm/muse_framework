@@ -499,3 +499,71 @@ TEST(Audio_CompensationDelay, HasOutputUntilTheDelayHasComeOut)
     // and the impulse did come out at frame 100
     EXPECT_EQ(outAt(line, 100, 0), 1.f);
 }
+
+//! FontDaw (FD-232, S1 of the Fable check): a line that was not processed for a while is marked stale;
+//! a delay raised afterwards must not read the old audio
+TEST(Audio_CompensationDelay, StaleLineStartsCleanWhenTheDelayIsRaised)
+{
+    const std::vector<float> silence(BLOCK * CHANNELS, 0.f);
+
+    auto run = [&](bool stale) {
+        Line line(30);
+        line.delay.setDelay(10);
+        line.delay.clear();
+
+        const samples_t blocks = 4;
+        const std::vector<float> signal = rampSignal(blocks);
+        for (samples_t b = 0; b < blocks; ++b) {
+            line.feed(blockOf(signal, b));
+        }
+
+        if (stale) {
+            line.delay.markStale();
+        }
+        line.delay.setDelay(30);
+
+        line.out.clear();
+        line.feed(silence);
+        line.feed(silence);
+        return line.out;
+    };
+
+    // Control: without the mark, the new tap reads the audio that was in the ring
+    const std::vector<float> unmarked = run(false);
+    EXPECT_TRUE(std::any_of(unmarked.begin(), unmarked.end(), [](float v) { return v != 0.f; }));
+
+    const std::vector<float> out = run(true);
+    ASSERT_EQ(out.size(), 2 * BLOCK * CHANNELS);
+    for (size_t i = 0; i < out.size(); ++i) {
+        ASSERT_EQ(out[i], 0.f) << "sample " << i;
+    }
+}
+
+//! The same raise without the mark (a line that was processed all along) must not be cleared: the
+//! crossfade then reads the history, with no gap of zeros
+TEST(Audio_CompensationDelay, LiveLineIsNotClearedWhenTheDelayIsRaised)
+{
+    Line line(20);
+    line.delay.setDelay(0);
+    line.delay.clear();
+
+    const samples_t blocks = 6;
+    const std::vector<float> signal = rampSignal(blocks);
+    for (samples_t b = 0; b < 3; ++b) {
+        line.feed(blockOf(signal, b));
+    }
+
+    line.delay.setDelay(20); // no markStale()
+    for (samples_t b = 3; b < blocks; ++b) {
+        line.feed(blockOf(signal, b));
+    }
+
+    // The signal is a positive ramp: a gap would show as a zero. The crossfade repeats up to 20 frames
+    const samples_t frames = line.out.size() / CHANNELS;
+    for (samples_t f = 0; f < frames; ++f) {
+        ASSERT_GT(outAt(line, f, 0), 0.f) << "frame " << f;
+        ASSERT_GT(outAt(line, f, 1), 0.f) << "frame " << f;
+    }
+    EXPECT_LE(maxJump(line, 0), 2.f);
+    EXPECT_EQ(line.delay.delay(), 20u);
+}

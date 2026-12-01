@@ -1180,6 +1180,104 @@ TEST_F(Audio_DelayCompensation, MultiFileExportAtAnotherSampleRateStartsAtZero)
 }
 
 // ---------------------------------------------------------------------------------------------
+// S3 of the Fable check: an aborted export puts the plan and the spec back
+// ---------------------------------------------------------------------------------------------
+
+//! Aborts at the first progress report of the writing stage, i.e. while the export is running. Then the
+//! playback plan is the session's again and the tracks (which the mixer set to the export's spec) are
+//! back at the context's spec
+TEST_F(Audio_DelayCompensation, AbortedSingleFileExportRestoresThePlanAndTheSpec)
+{
+    m_factory->latent("fx", 2, true);
+
+    const Clip clip { 0.25f, { { 0, 1.f } }, 96000 };
+    const TrackId latent = addClip(clip, withFx("fx"));
+    addClip(clip);
+    m_context->setDuration(5.0); // long enough: many blocks are left when the abort lands
+    const CompensationPlan before = plan();
+    ASSERT_EQ(before.total, 96u);
+
+    AudioSourceNodePtr source = static_cast<IGetTrackSource&>(*m_context).trackSource(latent);
+    ASSERT_TRUE(source != nullptr);
+
+    int reports = 0;
+    unsigned rateDuringExport = 0;
+    m_context->saveSoundTrackProgressChanged().onReceive(this, [&](int64_t, int64_t, SaveSoundTrackStage stage) {
+        if (stage != SaveSoundTrackStage::WritingSoundTrack || ++reports > 1) {
+            return;
+        }
+        rateDuringExport = source->outputSpec().sampleRate;
+        m_context->abortSavingAllSoundTracks();
+    });
+
+    io::Buffer file;
+    ASSERT_TRUE(file.open(io::IODevice::ReadWrite));
+    RetVal<SoundTrackResult> result;
+    result.ret = make_ret(Ret::Code::UnknownError);
+    m_context->saveSoundTrack(file, floatWav(96000)).onResolve(nullptr, [&result](const RetVal<SoundTrackResult>& r) {
+        result = r;
+    });
+    async::processMessages();
+
+    EXPECT_EQ(rateDuringExport, 96000u) << "the abort landed while the export ran, at the export's spec";
+    EXPECT_EQ(result.ret.code(), static_cast<int>(Ret::Code::Cancel)) << result.ret.toString();
+    EXPECT_TRUE(plan() == before) << "the playback plan is the session's again";
+    EXPECT_EQ(source->outputSpec().sampleRate, RATE);
+    EXPECT_EQ(source->outputSpec().samplesPerChannel, BLOCK);
+}
+
+TEST_F(Audio_DelayCompensation, AbortedMultiFileExportRestoresThePlanAndTheSpec)
+{
+    m_factory->latent("fx", 2, true);
+
+    const Clip clip { 0.25f, { { 0, 1.f } }, 96000 };
+    const TrackId latent = addClip(clip, withFx("fx"));
+    const TrackId plain = addClip(clip);
+    m_context->setDuration(5.0);
+    const CompensationPlan before = plan();
+    ASSERT_EQ(before.total, 96u);
+
+    AudioSourceNodePtr source = static_cast<IGetTrackSource&>(*m_context).trackSource(latent);
+    ASSERT_TRUE(source != nullptr);
+
+    int reports = 0;
+    unsigned rateDuringExport = 0;
+    m_context->saveSoundTrackProgressChanged().onReceive(this, [&](int64_t, int64_t, SaveSoundTrackStage stage) {
+        if ((stage != SaveSoundTrackStage::WritingSoundTrack && stage != SaveSoundTrackStage::WritingSoundTrackFile) || ++reports > 1) {
+            return;
+        }
+        rateDuringExport = source->outputSpec().sampleRate;
+        m_context->abortSavingAllSoundTracks();
+    });
+
+    std::vector<std::unique_ptr<io::Buffer> > buffers;
+    SoundTrackTargetList targets;
+    for (const TrackIdList& ids : std::vector<TrackIdList> { { latent }, { plain }, { latent, plain } }) {
+        buffers.push_back(std::make_unique<io::Buffer>());
+        ASSERT_TRUE(buffers.back()->open(io::IODevice::ReadWrite));
+
+        SoundTrackTarget target;
+        target.trackIds = ids;
+        target.dstDevice = buffers.back().get();
+        targets.push_back(target);
+    }
+
+    RetVal<SoundTrackResult> result;
+    result.ret = make_ret(Ret::Code::UnknownError);
+    m_context->saveSoundTracks(targets, floatWav(96000), SoundTracksExportOptions {})
+    .onResolve(nullptr, [&result](const RetVal<SoundTrackResult>& r) {
+        result = r;
+    });
+    async::processMessages();
+
+    EXPECT_EQ(rateDuringExport, 96000u) << "the abort landed while the export ran, at the export's spec";
+    EXPECT_EQ(result.ret.code(), static_cast<int>(Ret::Code::Cancel)) << result.ret.toString();
+    EXPECT_TRUE(plan() == before) << "the playback plan is the session's again";
+    EXPECT_EQ(source->outputSpec().sampleRate, RATE);
+    EXPECT_EQ(source->outputSpec().samplesPerChannel, BLOCK);
+}
+
+// ---------------------------------------------------------------------------------------------
 // 8: the playhead
 // ---------------------------------------------------------------------------------------------
 
@@ -1481,6 +1579,114 @@ TEST_F(Audio_DelayCompensation, IdleFilterStillDrainsTheLineOfALeftOutTrack)
     out = join(out, render(320));
 
     expectSingleSpike(out, 300 + LATENCY, 1.f);
+}
+
+// ---------------------------------------------------------------------------------------------
+// S1 of the Fable check: a line that stops being processed starts clean when its delay is raised
+// ---------------------------------------------------------------------------------------------
+
+namespace {
+//! A clip of spikes every 50 frames: whatever a line holds is easy to tell from silence
+Clip spikeTrain()
+{
+    Clip clip;
+    for (samples_t f = 10; f < RATE / 4; f += 50) {
+        clip.spikes.emplace_back(f, 1.f);
+    }
+    return clip;
+}
+
+constexpr samples_t RAISED_LATENCY = 300;
+}
+
+//! The zero path: the latent effect is removed (every plan delay goes to 0), the other track's line stops
+//! being processed, and a latent effect with a larger latency is added again. The new delay of the line
+//! must not bring back the spikes that were in it before: its first RAISED_LATENCY frames are silent
+TEST_F(Audio_DelayCompensation, ZeroPathThenARaisedDelayDoesNotReplayOldAudio)
+{
+    m_factory->latent("fx", LATENCY);
+    m_factory->latent("fx2", RAISED_LATENCY);
+
+    const TrackId latent = addClip(Clip(), withFx("fx"));
+    addClip(spikeTrain());
+    EXPECT_EQ(plan().total, LATENCY);
+
+    play();
+    const std::vector<float> before = render(1024); // the spikes pass through the other track's line
+    EXPECT_GT(*std::max_element(before.begin(), before.end()), 0.5f);
+
+    m_context->setFxChainParams(latent, AudioFxChain());
+    EXPECT_EQ(plan().total, 0u);
+    const std::vector<float> plain = render(2048); // the crossfade ends, the line drains: the zero path
+    EXPECT_GT(*std::max_element(plain.begin() + 1024, plain.end()), 0.5f);
+
+    m_context->setFxChainParams(latent, fxChainOf("fx2"));
+    EXPECT_EQ(plan().trackMax, RAISED_LATENCY);
+
+    const std::vector<float> out = render(1024);
+    expectSilence(std::vector<float>(out.begin(), out.begin() + RAISED_LATENCY), "the new delay's first frames");
+    EXPECT_GT(*std::max_element(out.begin() + RAISED_LATENCY, out.end()), 0.5f); // then the spikes arrive
+}
+
+//! The idle filter: the other track is left out while paused (its line drains, then it is skipped), the
+//! latency is raised while paused, and playing resumes: the line starts clean
+TEST_F(Audio_DelayCompensation, IdleFilterThenARaisedDelayDoesNotReplayOldAudio)
+{
+    LatentSettingsPtr settings = m_factory->latent("fx", LATENCY);
+
+    addClip(Clip(), withFx("fx"));
+    addClip(spikeTrain());
+
+    LatentFxPtr fx = m_factory->fx("fx");
+    ASSERT_TRUE(fx != nullptr);
+    fx->setProcessDuringSilence(true); // idle: only the first track is processed
+
+    play();
+    const std::vector<float> before = render(1024);
+    EXPECT_GT(*std::max_element(before.begin(), before.end()), 0.5f);
+
+    m_context->pause();
+    //! The spikes still in the line (LATENCY frames) come out; after that the track is left out and silent
+    const std::vector<float> paused = render(1024);
+    expectSilence(std::vector<float>(paused.begin() + 2 * BLOCK, paused.end()), "paused: the track is left out");
+
+    settings->requested = RAISED_LATENCY;
+    m_context->pollLatencyChanges();
+    EXPECT_EQ(plan().trackMax, RAISED_LATENCY);
+
+    m_context->resume();
+    const std::vector<float> out = render(1024);
+    expectSilence(std::vector<float>(out.begin(), out.begin() + RAISED_LATENCY), "the new delay's first frames");
+    EXPECT_GT(*std::max_element(out.begin() + RAISED_LATENCY, out.end()), 0.5f);
+}
+
+//! A bypass line whose effect has no latency any more (it is not fed), the effect is bypassed, and then
+//! its latency is raised: the line, now delaying the bypassed signal, starts clean
+TEST_F(Audio_DelayCompensation, BypassLineThenARaisedLatencyDoesNotReplayOldAudio)
+{
+    LatentSettingsPtr settings = m_factory->latent("fx", LATENCY);
+
+    const TrackId latent = addClip(spikeTrain(), withFx("fx"));
+    addClip(Clip());
+
+    play();
+    const std::vector<float> before = render(1024); // the bypass line is fed with the spikes
+    EXPECT_GT(*std::max_element(before.begin(), before.end()), 0.5f);
+
+    settings->requested = 0;
+    m_context->pollLatencyChanges();
+    EXPECT_EQ(plan().total, 0u);
+    const std::vector<float> plain = render(2048); // the line drains and is not fed any more
+    EXPECT_GT(*std::max_element(plain.begin() + 1024, plain.end()), 0.5f);
+
+    m_context->setFxChainParams(latent, fxChainOf("fx", false));
+    settings->requested = RAISED_LATENCY;
+    m_context->pollLatencyChanges();
+    EXPECT_EQ(plan().total, RAISED_LATENCY);
+
+    const std::vector<float> out = render(1024);
+    expectSilence(std::vector<float>(out.begin(), out.begin() + RAISED_LATENCY), "the new delay's first frames");
+    EXPECT_GT(*std::max_element(out.begin() + RAISED_LATENCY, out.end()), 0.5f);
 }
 
 // ---------------------------------------------------------------------------------------------

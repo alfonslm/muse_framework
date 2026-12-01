@@ -58,6 +58,7 @@ void Mixer::init()
 
 Ret Mixer::addTrack(TrackChainPtr trackChain, const AuxSendsParams& auxSends)
 {
+    //! FontDaw (FD-232): the entry is made by makeTrackData() (the same lines as before, plus the compensation line)
     TrackData trackData = makeTrackData(trackChain);
     const TrackId trackId = trackData.trackId;
 
@@ -73,7 +74,7 @@ Ret Mixer::addAuxTrack(TrackChainPtr trackChain)
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    m_auxTracks.emplace_back(makeTrackData(trackChain));
+    m_auxTracks.emplace_back(makeTrackData(trackChain)); //! FontDaw (FD-232): see addTrack()
 
     return make_ok();
 }
@@ -105,6 +106,8 @@ void Mixer::setAuxSends(const TrackId trackId, const AuxSendsParams& auxSends)
     m_auxSends[trackId] = auxSends;
 }
 
+//! FontDaw (FD-232): refactored out of addTrack() and addAuxTrack(), which built the same entry inline
+//! (trackId, chain, a buffer of the output size); the line is new
 Mixer::TrackData Mixer::makeTrackData(TrackChainPtr trackChain) const
 {
     const size_t outBufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
@@ -165,6 +168,12 @@ void Mixer::process(float* outBuffer, samples_t samplesPerChannel)
     //! path as it was before delay compensation, bit for bit
     const bool compensate = isCompensationActive();
 
+    //! FontDaw (FD-232, S1): when compensation stops, no line is processed any more: mark them all once
+    if (!compensate && m_wasCompensating) {
+        markAllLinesStale();
+    }
+    m_wasCompensating = compensate;
+
     processTrackChannels(outBufferSize, samplesPerChannel, compensate);
 
     prepareAuxBuffers(outBufferSize);
@@ -176,6 +185,8 @@ void Mixer::process(float* outBuffer, samples_t samplesPerChannel)
     if (useDryLine) {
         dryBuffer = m_dryBuffer.data();
         std::fill(m_dryBuffer.begin(), m_dryBuffer.begin() + outBufferSize, 0.f);
+    } else if (compensate) {
+        m_dryCompensation.markStale(); //! FontDaw (FD-232, S1)
     }
 
     for (auto& t : m_tracks) {
@@ -246,6 +257,9 @@ void Mixer::processTrackChannels(size_t outBufferSize,
             bool runChain = true;
             if (filterTracks && !muse::contains(m_tracksToProcessWhenIdle, t.trackId)) {
                 if (!drains(t)) {
+                    if (t.compensation) {
+                        t.compensation->markStale(); //! FontDaw (FD-232, S1)
+                    }
                     continue;
                 }
                 runChain = false;
@@ -265,6 +279,9 @@ void Mixer::processTrackChannels(size_t outBufferSize,
             bool runChain = true;
             if (filterTracks && !muse::contains(m_tracksToProcessWhenIdle, t.trackId)) {
                 if (!drains(t)) {
+                    if (t.compensation) {
+                        t.compensation->markStale(); //! FontDaw (FD-232, S1)
+                    }
                     continue;
                 }
                 runChain = false;
@@ -374,6 +391,9 @@ void Mixer::processAuxChannels(float* buffer, samples_t samplesPerChannel, bool 
         //! NOTE Process when the aux received a signal this block (aux.processed) and/or if
         //! it's not yet silent (e.g. reverb is still ringing out)
         if (!aux.processed && isChainSilent(aux.chain) && !aux.compensationBusy) {
+            if (aux.compensation) {
+                aux.compensation->markStale(); //! FontDaw (FD-232, S1)
+            }
             continue;
         }
 
@@ -431,7 +451,7 @@ static samples_t maxBlockFrames(const OutputSpec& spec)
 void Mixer::prepareLine(const dsp::CompensationDelay& line, samples_t delay, TrackId trackId,
                         std::map<TrackId, dsp::CompensationDelay::RingPtr>& rings) const
 {
-    if (delay == 0 || line.fits(delay, maxBlockFrames(m_outputSpec))) {
+    if (delay == 0 || line.fits(delay, maxBlockFrames(m_outputSpec), m_outputSpec.audioChannelCount)) {
         return;
     }
 
@@ -455,14 +475,9 @@ Mixer::PreparedCompensation Mixer::prepareCompensation(const CompensationPlan& p
         prepareLine(*aux.compensation, delayOf(plan.auxDelays, aux.trackId), aux.trackId, prepared.rings);
     }
 
-    if (plan.dryDelay > 0 && !m_dryCompensation.fits(plan.dryDelay, maxBlockFrames(m_outputSpec))) {
+    if (plan.dryDelay > 0 && !m_dryCompensation.fits(plan.dryDelay, maxBlockFrames(m_outputSpec), m_outputSpec.audioChannelCount)) {
         prepared.dryRing = dsp::CompensationDelay::makeRing(m_outputSpec.audioChannelCount, plan.dryDelay,
                                                             maxBlockFrames(m_outputSpec));
-    }
-
-    const size_t bufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
-    if (m_dryBuffer.size() < bufferSize) {
-        m_dryBuffer.assign(bufferSize, 0.f);
     }
 
     return prepared;
@@ -496,6 +511,12 @@ void Mixer::applyCompensation(PreparedCompensation&& prepared)
 
     applyLine(m_dryCompensation, prepared.plan.dryDelay, std::move(prepared.dryRing));
 
+    //! FontDaw (FD-232, S4): inside the operation, so the audio thread never sees the buffer change
+    const size_t bufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
+    if (m_dryBuffer.size() < bufferSize) {
+        m_dryBuffer.assign(bufferSize, 0.f);
+    }
+
     m_compensationPlan = std::move(prepared.plan);
     m_planHasDelays = m_compensationPlan.mixerLatency > 0;
 }
@@ -521,6 +542,24 @@ void Mixer::collectGarbage()
 {
     ONLY_AUDIO_ENGINE_THREAD;
     m_retiredRings.clear();
+}
+
+//! FontDaw (FD-232, S1)
+void Mixer::markAllLinesStale()
+{
+    for (TrackData& t : m_tracks) {
+        if (t.compensation) {
+            t.compensation->markStale();
+        }
+    }
+
+    for (TrackData& aux : m_auxTracks) {
+        if (aux.compensation) {
+            aux.compensation->markStale();
+        }
+    }
+
+    m_dryCompensation.markStale();
 }
 
 const CompensationPlan& Mixer::compensationPlan() const

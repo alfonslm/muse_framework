@@ -53,6 +53,7 @@ public:
     OutputSpec outputSpec() const override;
     async::Channel<OutputSpec> outputSpecChanged() const override;
 
+    //! FontDaw (FD-232): plugin delay compensation follows the plugins' latencies
     void pollLatencyChanges() override;
 
     samples_t process(float* buffer, samples_t samplesPerChannel, int64_t blockPresentationTimeNs) override;

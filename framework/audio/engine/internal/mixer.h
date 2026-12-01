@@ -31,8 +31,8 @@
 #include "iaudiofactory.h"
 
 #include "nodes/trackchain.h"
-#include "dsp/compensationdelay.h"
-#include "latencycompensation.h"
+#include "dsp/compensationdelay.h" //! FontDaw (FD-232)
+#include "latencycompensation.h" //! FontDaw (FD-232)
 
 #include "muse_framework_config.h"
 namespace muse {
@@ -123,8 +123,11 @@ private:
         bool compensationBusy = false;
     };
 
+    //! FontDaw (FD-232): helpers of the plugin delay compensation (makeTrackData() makes the entries that
+    //! add_track used to build inline)
     TrackData makeTrackData(TrackChainPtr trackChain) const;
     bool isCompensationActive() const;
+    void markAllLinesStale();
     samples_t delayOf(const std::map<TrackId, samples_t>& delays, TrackId trackId) const;
     void prepareLine(const dsp::CompensationDelay& line, samples_t delay, TrackId trackId,
                      std::map<TrackId, dsp::CompensationDelay::RingPtr>& rings) const;
@@ -136,15 +139,16 @@ private:
 
     std::vector<IAudioTaskScheduler::Task> m_trackTasks;
 
+    size_t m_nonMutedTrackCount = 0;
+    std::unordered_set<TrackId> m_tracksToProcessWhenIdle;
+
     //! FontDaw (FD-232)
     CompensationPlan m_compensationPlan;
     bool m_planHasDelays = false;
+    bool m_wasCompensating = false;
     dsp::CompensationDelay m_dryCompensation;
     std::vector<float> m_dryBuffer;
     std::vector<dsp::CompensationDelay::RingPtr> m_retiredRings;
-
-    size_t m_nonMutedTrackCount = 0;
-    std::unordered_set<TrackId> m_tracksToProcessWhenIdle;
 };
 
 using MixerPtr = std::shared_ptr<Mixer>;

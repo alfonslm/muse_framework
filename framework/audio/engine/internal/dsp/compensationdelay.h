@@ -81,10 +81,16 @@ public:
     size_t channels() const { return m_ring ? m_ring->channels : 0; }
 
     //! Ring capacity needed for a delay, so the engine knows whether to call makeRing().
-    bool fits(samples_t delayFrames, samples_t maxBlockFrames) const;
+    //! FontDaw (FD-232, S5): a ring with another channel count does not fit (0 = any)
+    bool fits(samples_t delayFrames, samples_t maxBlockFrames, size_t channels = 0) const;
 
     //! Zeroes the ring, ends any crossfade (the target delay stays) and forgets what is in flight.
     void clear();
+
+    //! FontDaw (FD-232, S1 of the Fable check): the owner skipped this line for a block, so its ring no
+    //! longer follows the signal. The next process() zeroes it and ends any crossfade first, so a later
+    //! delay never reads old audio. Cheap (a flag); call it on every skipped block
+    void markStale() { m_stale = true; }
 
     //! Delays `frames` interleaved frames of `buffer` in place.
     void process(float* buffer, samples_t frames);
@@ -114,6 +120,7 @@ private:
     samples_t m_framesInFlight = 0; // upper bound of the frames still to come out after non-silent input
 
     std::array<Tap, MAX_TAPS> m_taps { Tap { 0, 1.f, 0.f } }; // the read positions in use; only the first m_tapCount
-    size_t m_tapCount = 1;            // while not crossfading: one tap, the target, weight 1
+    size_t m_tapCount = 1;
+    bool m_stale = false; // see markStale()            // while not crossfading: one tap, the target, weight 1
 };
 }

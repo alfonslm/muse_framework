@@ -97,11 +97,12 @@ private:
     Steinberg::FUnknownPtr<VstAdvancedHandler> m_advancedHandler = nullptr;
     Steinberg::IPtr<VstSystemTimeHandler> m_systemTimeHandler = nullptr;
 
-    std::atomic<bool> m_latencyRestartRequested { false };
-
     std::string m_traceName;
     int m_traceEditCount = 0;
     std::chrono::steady_clock::time_point m_traceEditWindowStart;
+
+    //! FontDaw (FD-232)
+    std::atomic<bool> m_latencyRestartRequested { false };
 };
 }
 
