@@ -147,8 +147,8 @@ Ret SoundTrackWriter::writeStreaming()
 
     // TODO(FontDaw FD-232 PDC) Latency trim (setLatencyTrim): render m_dataSamples + m_latencyTrim frames from
     // the source and encode only the frames from m_latencyTrim on (a block that straddles the boundary
-    // encodes its tail part); the peak is measured on encoded frames only. Progress counts rendered frames.
-    // Phase 2: actual audio data
+    // encodes its tail part); the peak is measured on encoded frames only. The spec and offline mode
+    // are set by AudioContext before the plan, not here (design, M1).
     const samples_t audioEnd = m_leadingSilenceSamples + m_dataSamples;
     while (framesWritten < audioEnd && !m_isAborted) {
         const samples_t chunk = static_cast<samples_t>(

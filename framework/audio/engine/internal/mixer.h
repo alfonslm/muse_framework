@@ -90,11 +90,13 @@ private:
         TrackChainPtr chain;
         std::vector<float> buffer;
         bool processed = false;
-        // TODO(FontDaw FD-232 PDC) `std::unique_ptr<dsp::CompensationDelay> compensation;` per track and per aux
-        // (trackDelays / auxDelays of the plan), plus one `m_dryCompensation` for the dry sum (dryDelay)
-        // and `void applyCompensation(const CompensationPlan&)` (engine thread: prepare + setDelay) and
-        // `void clearCompensation()` (requestClear on every line). `latencySamples()` returns the applied
-        // plan's mixerLatency.
+        // TODO(FontDaw FD-232 PDC) `std::unique_ptr<dsp::CompensationDelay> compensation;` per track and per aux,
+        // plus `m_dryCompensation`, and `bool m_compensationActive` (some delay > 0 or some line in flight,
+        // decided per block). `std::vector<RingPtr> prepareCompensation(const CompensationPlan&)` (engine
+        // thread, no operation: allocates only the rings that do not fit), `std::vector<RingPtr>
+        // applyCompensation(plan, rings)` (inside exec(QuickOperation): adopt rings and set every delay at
+        // once; returns the old rings, freed after the operation), `void clearCompensation()` (seek, user
+        // stop, export). `latencySamples()` returns the applied plan's mixerLatency.
     };
 
     std::vector<TrackData> m_tracks;

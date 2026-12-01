@@ -106,6 +106,9 @@ void StartAudioController::init()
 
             async::processMessages(thisThId);
             m_rpcChannel->process();
+            // TODO(FontDaw FD-232 PDC) Poll for plugin latency changes on this engine worker tick (16 ms):
+            // each context asks its fx chains takeLatencyChanged() and, if any, restarts those plugins and
+            // applies a new plan in one QuickOperation (AudioContext::updateLatencyCompensation).
         });
     }
 #endif // not Q_OS_WASM

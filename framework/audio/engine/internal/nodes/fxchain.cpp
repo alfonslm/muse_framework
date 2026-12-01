@@ -130,9 +130,9 @@ void FxChain::doSelfProcess(float* buffer, samples_t samplesPerChannel)
     }
 }
 
-// TODO(FontDaw FD-232 PDC) In setFxList, subscribe to each processor's latencyChanged() and forward it as
-// FxChain::latencyChanged() (async::Notification), as paramsChanged is forwarded above;
-// AudioContext subscribes to it in onFxChainParamsChanged and recomputes the plan.
+// TODO(FontDaw FD-232 PDC) `bool takeLatencyChanged()`: asks every processor (polled by AudioContext from the
+// engine worker loop), and `restartForLatencyChange()` on those that asked. No notifications: a
+// flag set on the audio thread must never send.
 void FxChain::updateShouldProcessDuringSilence()
 {
     bool shouldProcessDuringSilence = false;

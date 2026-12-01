@@ -503,14 +503,17 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     track.params.fxChain = fxChain->fxChainSpec();
 }
 
-// TODO(FontDaw FD-232 PDC) `void updateLatencyCompensation()` (engine thread): collect PathLatencies from
-// m_tracks (aux by type) and the master fx chain via latencySamples(), makeCompensationPlan() with
-// the cap at the current sample rate, and if it differs from the applied one: m_mixer->
-// applyCompensation(plan), m_player->setCompensationLatency(plan.total), the automation offsets
-// (each AutomationControlNode gets the latency upstream of it), and a LOGW when plan.capped.
-// Called from doAddTrack, removeTrack, addAuxTrack, onFxChainParamsChanged (also subscribing to
-// fxChain->latencyChanged()), onSourceParamsChanged, onOutputSpecChanged, and around the exports.
-// Seek, stop and play call m_mixer->clearCompensation().
+// TODO(FontDaw FD-232 PDC) `void updateLatencyCompensation()` (engine thread): pull PathLatencies (tracks
+// and auxes from their chains' latencySamples(), master = the master FX CHAIN only, never the
+// master TrackChain), makeCompensationPlan() with the per-stage cap at the current sample rate. If
+// it differs from the applied one: mixer->prepareCompensation() (allocation, outside any
+// operation), then exec(QuickOperation) { applyCompensation; FxNode bypass delays;
+// m_player->setCompensationLatency(total) }, then free the returned rings; LOGW when capped.
+// Called from doAddTrack, removeTrack, addAuxTrack, onFxChainParamsChanged, onSourceParamsChanged,
+// onOutputSpecChanged, and from the engine worker loop when a plugin's latency-changed flag is set
+// (polled there; nothing is notified from the audio thread). Seek and user stop call
+// clearCompensation (inside the seek's own operation); pause, resume and the natural end do not,
+// so the lines drain. Automation offset (AutomationControlNode): deferred, see the design (5b).
 void AudioContext::onAuxSendsParamsChanged(Track& track, const AuxSendsParams& params)
 {
     ONLY_AUDIO_ENGINE_THREAD;
@@ -1152,10 +1155,12 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice,
     //! FontDaw (FD-218): the export renders through the master chain (master fx, master fader),
     //! as it is heard; the writer measures the clip warning's peak after it. Mastering mode's
     //! clamp is not in the chain (see doSelfProcess), so the export keeps float headroom (FD-216)
-    // TODO(FontDaw FD-232 PDC) Export trim: inside the operation, after setMode(PlayingOffline), call
-    // updateLatencyCompensation() (a plugin may report another latency offline) and
-    // m_mixer->clearCompensation(), then writer->setLatencyTrim(plan.total): the writer renders
-    // total extra frames and drops the first total, so the file starts at time 0 and keeps its end.
+    // TODO(FontDaw FD-232 PDC) Export trim, in this order inside the operation (design, M1):
+    // set the export spec and setMode(PlayingOffline) FIRST (the writer must not set them later; each
+    // VST runs setupProcessing again and may report another latency), then pull the latencies, plan,
+    // prepare and apply the plan, clearCompensation, and writer->setLatencyTrim(plan.total). After the
+    // render, also on abort and on error: restore the spec, setMode(Idle), recompute the plan and
+    // clear the lines.
     auto writer = std::make_shared<SoundTrackWriter>(dstDevice, format, totalDuration, m_masterTrack.chain);
 
     writer->progress().progressChanged().onReceive(this, [this](int64_t current, int64_t total, std::string /*title*/) {
@@ -1269,10 +1274,10 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetL
         files.push_back(std::move(file));
     }
 
-    // TODO(FontDaw FD-232 PDC) Multi-file export: pass the applied plan (trackDelays, auxDelays, dryDelay, and the
-    // trim mixerLatency; + master when FD-218 step 2 sends the files through the master) in the
-    // writer options, so every file uses the project's one plan and stems line up with each other
-    // and with the single-file export.
+    // TODO(FontDaw FD-232 PDC) Multi-file export: DEFERRED for RC3 (design, 6b; owner to confirm). When built:
+    // the writer's per-worker plugin copies are the instances whose latency is read (after their
+    // spec and offline mode are set), one plan for the whole export, so stems line up with each other
+    // and with the single-file export. Until then stems are not compensated (as in 0.1.1).
     ParallelSoundTrackWriter::Options writerOptions;
     writerOptions.idleUntilFirstNote = options.idleUntilFirstNote;
 

@@ -24,8 +24,8 @@
 // FD-232). Declarations only: nothing includes this file yet. The design is in the app repository,
 // docs/fontdaw/design/delay-compensation/README.md.
 
-#include <atomic>
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 #include "audio/common/audiotypes.h"
@@ -33,66 +33,59 @@
 namespace muse::audio::dsp {
 //! A delay of a whole number of frames for an interleaved buffer, for plugin delay compensation.
 //!
-//! Threads: `prepare()`, `setDelay()`, `requestClear()` and `collectGarbage()` run on the engine
-//! thread; `process()` runs on the audio (processing) thread, or on an export worker. They meet only
-//! through atomics and two single-slot hand-overs, so `process()` never allocates, locks or waits.
+//! A plain single-threaded class (design, "Applying a plan"). The owner calls everything on the
+//! thread that processes it, except `makeRing()`, which only allocates and is called on the engine
+//! thread before the plan is applied. A new plan is applied inside `exec(QuickOperation)` (processing
+//! waits), so `setDelay()` and `adoptRing()` never race `process()`.
 //!
-//! - The ring buffer is allocated on the engine thread (`prepare`). When a larger one is needed, the
-//!   new buffer is handed over through `m_pending`; `process()` adopts it at the start of its next
-//!   block, copies the frames still in flight into it (bounded by the old capacity) and hands the old
-//!   buffer back through `m_retired`, which the engine thread frees in `collectGarbage()`.
-//! - A change of delay moves the read position. The block in which it changes crossfades from the old
-//!   read position to the new one (linear, over the whole block), so a change never gives a gap or a
-//!   click; audio is repeated or skipped by the difference, which is what a change of latency means.
-//! - `requestClear()` (seek, stop, start of an export) zeroes the ring at the start of the next block.
-//! - `hasOutput()` says whether frames that are not silent are still in flight, so a caller that skips
-//!   silent tracks keeps draining the line instead of cutting its last frames.
-//! - Delay 0 with nothing in flight is a pass-through that touches no memory.
+//! - Delay 0 with nothing in flight owns no ring and is a pass-through that touches no memory.
+//! - A change of delay is a crossfade from the old read position to the new one over
+//!   CROSSFADE_FRAMES (about 10 ms), spread over as many blocks as that takes. Audio is repeated or
+//!   skipped by the difference, which is what a change of latency means; there is no gap or click.
+//! - `clear()` (seek, user stop, start and end of an export) zeroes the line.
+//! - `hasOutput()`: frames that are not silent are still in flight. The mixer keeps processing
+//!   (draining) a line while it has output, whether or not its track is processed this block (pause,
+//!   natural end, the idle filter, a silent aux).
 class CompensationDelay
 {
 public:
-    CompensationDelay() = default;
-    ~CompensationDelay();
-
-    CompensationDelay(const CompensationDelay&) = delete;
-    CompensationDelay& operator=(const CompensationDelay&) = delete;
-
-    //! Engine thread: make sure the ring holds `maxDelayFrames + maxBlockFrames` frames of
-    //! `channels` channels. Allocates only when the current ring is too small.
-    void prepare(size_t channels, samples_t maxDelayFrames, samples_t maxBlockFrames);
-
-    //! Engine thread: the delay to reach, in frames; must be <= the delay given to `prepare()`.
-    void setDelay(samples_t frames);
-    samples_t delay() const;
-
-    //! Engine thread: zero the line at the start of the next processed block.
-    void requestClear();
-
-    //! Engine thread: free buffers that `process()` has handed back.
-    void collectGarbage();
-
-    //! Audio thread: delays `frames` interleaved frames of `buffer` in place.
-    void process(float* buffer, samples_t frames);
-
-    //! Audio thread: frames that are not silent are still in the line.
-    bool hasOutput() const;
-
-private:
     struct Ring {
         std::vector<float> data;
         size_t channels = 0;
         samples_t capacityFrames = 0;
     };
+    using RingPtr = std::unique_ptr<Ring>;
 
-    Ring* m_ring = nullptr;                       // owned; used by process() only once published
-    std::atomic<Ring*> m_pending { nullptr };     // engine -> audio: a larger ring to adopt
-    std::atomic<Ring*> m_retired { nullptr };     // audio -> engine: a ring to free
-    std::atomic<samples_t> m_targetDelay { 0 };   // engine -> audio
-    std::atomic<bool> m_clearRequested { false }; // engine -> audio
+    //! Engine thread, outside any operation: a ring for `maxDelayFrames` plus a block and the crossfade.
+    static RingPtr makeRing(size_t channels, samples_t maxDelayFrames, samples_t maxBlockFrames);
 
-    // audio thread only
-    samples_t m_currentDelay = 0;
+    //! Inside the operation: take `ring` (the frames in flight are copied into it) and return the old
+    //! one, to be freed by the caller after the operation. A null ring is allowed for delay 0.
+    RingPtr adoptRing(RingPtr ring);
+
+    //! Inside the operation: the delay to reach, in frames; must fit the ring.
+    void setDelay(samples_t frames);
+    samples_t delay() const;
+
+    //! Ring capacity needed for a delay, so the engine knows whether to call makeRing().
+    bool fits(samples_t delayFrames, samples_t maxBlockFrames) const;
+
+    void clear();
+
+    //! Delays `frames` interleaved frames of `buffer` in place.
+    void process(float* buffer, samples_t frames);
+
+    //! Frames that are not silent are still in the line.
+    bool hasOutput() const;
+
+    static constexpr double CROSSFADE_SECS = 0.010;
+
+private:
+    RingPtr m_ring;
+    samples_t m_delay = 0;          // target
+    samples_t m_previousDelay = 0;  // the read position the crossfade starts from
+    samples_t m_crossfadeLeft = 0;  // frames of crossfade still to go
     samples_t m_writePos = 0;
-    samples_t m_framesInFlight = 0; // non-silent frames written within the last `m_currentDelay` frames
+    samples_t m_framesInFlight = 0; // non-silent frames within the last `m_delay` frames written
 };
 }

@@ -28,19 +28,22 @@
 #include "audio/common/audiotypes.h"
 
 namespace muse::audio::engine {
-//! The largest compensation, in seconds. A path whose latency is above it is compensated only up to
-//! it (and stays late by the rest), and a warning is logged once per change.
+//! The largest compensation per stage, in seconds: trackMax and auxMax are each capped (so `total`
+//! can exceed it). A path above it is compensated only up to it (and stays late by the rest), and a
+//! warning is logged once per plan that is capped.
 static constexpr double MAX_COMPENSATION_SECS = 1.0;
 
 //! The latency of every path that meets at the context's mixer, in frames, as the chains report it.
 struct PathLatencies {
     std::map<TrackId, samples_t> tracks; // instrument and audio tracks, muted ones included
     std::map<TrackId, samples_t> auxes;  // aux channels (their own fx chain only)
-    samples_t master = 0;                // the master fx chain
+    samples_t master = 0;                // the master FX CHAIN only, never the master TrackChain, whose
+                                         // source is the mixer (that would report mixerLatency back)
 };
 
 //! What the mixer, the player and the export do with those latencies. A pure value, computed on the
-//! engine thread and then applied; equal plans mean nothing to change.
+//! engine thread and then applied as a whole inside exec(QuickOperation); equal plans mean nothing
+//! to change. It is derived, never saved and never part of undo.
 //!
 //!   track t:  delayed by trackDelays[t] = trackMax - L(t), so every track leaves the mixer's track
 //!             stage at trackMax; aux sends are taken after this delay, so they are aligned too

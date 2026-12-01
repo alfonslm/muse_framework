@@ -62,9 +62,9 @@ public:
     //! next processed block starts from silence, e.g. between two files of a multi-file export.
     virtual void resetState() {}
     // TODO(FontDaw FD-232 PDC) Latency: `virtual samples_t latencySamples() const { return 0; }` (frames of delay the
-    // processor adds; built-in effects report 0) and `virtual async::Notification latencyChanged() const`
-    // (sent on the engine thread when the value changes, e.g. a VST3 plugin's kLatencyChanged or the
-    // plugin finishing loading). Read on the engine thread only; implementations keep it in an atomic.
+    // processor adds; built-in effects report 0), `virtual bool takeLatencyChanged() { return false; }`
+    // (true once after the value changed or a restart was requested; polled by the engine worker loop)
+    // and `virtual void restartForLatencyChange() {}` (called inside the plan's QuickOperation).
 };
 
 using IFxProcessorPtr = std::shared_ptr<IFxProcessor>;
