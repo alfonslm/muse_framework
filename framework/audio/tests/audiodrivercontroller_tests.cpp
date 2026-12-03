@@ -304,8 +304,9 @@ TEST_F(Audio_AudioDriverControllerTests, Open_SwitchesToDefaultDriver_WhenCurren
     EXPECT_CALL(*m_defaultDriver->mock, init());
     EXPECT_CALL(*m_defaultDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DEFAULT_OUTPUT_SPEC), _));
 
-    //! [THEN] The default driver is saved
-    EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(DEFAULT_DRIVER_NAME));
+    //! [THEN] The fallback driver is not saved (FD-242)
+    EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(_))
+    .Times(0);
 
     int currentAudioDriverChangedCount = 0;
     countNotifications(m_controller->currentAudioDriverChanged(), currentAudioDriverChangedCount);
@@ -322,6 +323,59 @@ TEST_F(Audio_AudioDriverControllerTests, Open_SwitchesToDefaultDriver_WhenCurren
     EXPECT_TRUE(m_controller->isOpened());
     EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
     EXPECT_EQ(currentAudioDriverChangedCount, 1);
+    EXPECT_EQ(m_controller->currentAudioDriverName(), DEFAULT_DRIVER_NAME);
+}
+
+// FontDaw (FD-242)
+TEST_F(Audio_AudioDriverControllerTests, Open_TriesSavedDriverAgain_AfterFallback)
+{
+    //! [GIVEN] The default driver and its output spec are configured
+    ON_CALL(*m_configuration, defaultAudioDriverName())
+    .WillByDefault(Return(DEFAULT_DRIVER_NAME));
+    ON_CALL(*m_configuration, defaultOutputSpec())
+    .WillByDefault(Return(DEFAULT_OUTPUT_SPEC));
+
+    //! [GIVEN] The saved (current) driver can't open any device at first
+    bool currentDriverWorks = false;
+    Driver* current = m_currentDriver.get();
+    ON_CALL(*current->mock, open(_, _))
+    .WillByDefault(Invoke([&currentDriverWorks, current](const IAudioDriver::Spec& spec, IAudioDriver::Spec* activeSpec) {
+        if (!currentDriverWorks) {
+            return false;
+        }
+        current->opened = true;
+        current->activeSpec = spec;
+        if (activeSpec) {
+            *activeSpec = spec;
+        }
+        return true;
+    }));
+
+    //! [THEN] The saved driver is created at every start, and the fallback is never saved
+    EXPECT_CALL(*m_driverFactory, createDriver(_))
+    .Times(::testing::AnyNumber());
+    EXPECT_CALL(*m_driverFactory, createDriver(CURRENT_DRIVER_NAME))
+    .Times(2);
+    EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(_))
+    .Times(0);
+
+    //! [GIVEN] The app started on the default driver after the fallback
+    givenOpened(HEADPHONES);
+    ASSERT_EQ(m_controller->currentAudioDriverName(), DEFAULT_DRIVER_NAME);
+    m_controller->close();
+
+    //! [GIVEN] The saved driver works again
+    currentDriverWorks = true;
+
+    //! [WHEN] Starting again
+    bool ok = m_controller->open(makeSpec(HEADPHONES), nullptr);
+    async::processMessages();
+
+    //! [THEN] The saved driver is in use again
+    EXPECT_TRUE(ok);
+    EXPECT_TRUE(m_currentDriver->opened);
+    EXPECT_TRUE(m_controller->isOpened());
+    EXPECT_EQ(m_controller->currentAudioDriverName(), CURRENT_DRIVER_NAME);
 }
 
 TEST_F(Audio_AudioDriverControllerTests, Open_Fails_WhenDefaultDriverFails)
@@ -408,6 +462,7 @@ TEST_F(Audio_AudioDriverControllerTests, ChangeCurrentAudioDriver_OpensDefaultDe
     EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
     EXPECT_EQ(currentAudioDriverChangedCount, 1);
     EXPECT_EQ(availableOutputDevicesChangedCount, 1);
+    EXPECT_EQ(m_controller->currentAudioDriverName(), NEW_DRIVER_NAME);
 }
 
 TEST_F(Audio_AudioDriverControllerTests, ChangeCurrentAudioDriver_DoesNotOpen_WhenNewDriverHasNoDevices)
@@ -659,8 +714,9 @@ TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_SwitchesToDefaultDrive
     EXPECT_CALL(*m_defaultDriver->mock, init());
     EXPECT_CALL(*m_defaultDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, DEFAULT_OUTPUT_SPEC), _));
 
-    //! [THEN] The default driver is saved
-    EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(DEFAULT_DRIVER_NAME));
+    //! [THEN] The fallback driver is not saved (FD-242)
+    EXPECT_CALL(*m_configuration, setCurrentAudioDriverName(_))
+    .Times(0);
 
     int currentAudioDriverChangedCount = 0;
     countNotifications(m_controller->currentAudioDriverChanged(), currentAudioDriverChangedCount);
@@ -673,6 +729,7 @@ TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_SwitchesToDefaultDrive
     EXPECT_THAT(m_controller->activeSpec(), SpecIs(DEFAULT_DEVICE_ID, DEFAULT_OUTPUT_SPEC));
     EXPECT_EQ(m_controller->outputDevice(), DEFAULT_DEVICE_ID);
     EXPECT_EQ(currentAudioDriverChangedCount, 1);
+    EXPECT_EQ(m_controller->currentAudioDriverName(), DEFAULT_DRIVER_NAME);
 }
 
 TEST_F(Audio_AudioDriverControllerTests, DeviceListChange_DoesNotReopen_WhenDriverWasClosed)

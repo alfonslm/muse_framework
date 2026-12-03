@@ -99,6 +99,10 @@ void AudioDriverController::setNewDriver(IAudioDriverPtr newDriver)
 
 std::string AudioDriverController::currentAudioDriverName() const
 {
+    //! FontDaw (FD-242): the driver in use; the saved one only until a driver is opened
+    if (!m_activeAudioDriverName.empty()) {
+        return m_activeAudioDriverName;
+    }
     return configuration()->currentAudioDriverName();
 }
 
@@ -144,6 +148,7 @@ void AudioDriverController::changeCurrentAudioDriver(const std::string& name)
     //! FontDaw: choosing another driver resets the device to the system default (FD-230)
     configuration()->setAudioOutputDeviceId(DEFAULT_DEVICE_ID);
     configuration()->setCurrentAudioDriverName(name);
+    m_activeAudioDriverName = name;
     m_currentAudioDriverChanged.notify();
     m_availableOutputDevicesChanged.notify();
 }
@@ -170,10 +175,12 @@ bool AudioDriverController::open(const IAudioDriver::Spec& spec, IAudioDriver::S
 {
     m_callback = spec.callback;
 
+    //! FontDaw (FD-242): every start tries the saved driver, also after a fallback in an earlier run
     const std::string currentAudioDriverName = configuration()->currentAudioDriverName();
     IAudioDriverPtr driver = createDriver(currentAudioDriverName);
     driver->init();
     setNewDriver(driver);
+    m_activeAudioDriverName = currentAudioDriverName;
 
     LOGI() << "Trying to open audio driver: " << m_audioDriver->name() << ", " << spec;
     bool ok = m_audioDriver->open(spec, activeSpec);
@@ -346,7 +353,7 @@ void AudioDriverController::handleOutputDeviceChange()
 bool AudioDriverController::switchToDefaultAudioDriver(IAudioDriver::Spec* activeSpec)
 {
     const std::string defaultAudioDriverName = configuration()->defaultAudioDriverName();
-    const std::string currentAudioDriverName = configuration()->currentAudioDriverName();
+    const std::string currentAudioDriverName = this->currentAudioDriverName();
 
     if (defaultAudioDriverName == currentAudioDriverName) {
         LOGE() << "Already on the default audio driver: " << defaultAudioDriverName << ", cannot fall back further";
@@ -366,7 +373,9 @@ bool AudioDriverController::switchToDefaultAudioDriver(IAudioDriver::Spec* activ
 
     bool ok = m_audioDriver->open(defSpec, activeSpec);
     if (ok) {
-        configuration()->setCurrentAudioDriverName(defaultAudioDriverName);
+        //! FontDaw (FD-242): the fallback is for this run only; the saved driver stays the user's
+        //! choice and is tried again at the next start
+        m_activeAudioDriverName = defaultAudioDriverName;
         m_currentAudioDriverChanged.notify();
         LOGI() << "Successfully switched to default audio driver: " << defaultAudioDriverName;
     } else {
