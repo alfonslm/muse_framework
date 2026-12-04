@@ -19,28 +19,30 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-
 #pragma once
 
-#include <QObject>
-#include <qqmlintegration.h>
+#include "../thirdparty/kors_async/async/tasks.h"
+#include "asyncable.h"
 
-#include "../../shortcutsinstancemodel.h"
+namespace muse::async {
+template<typename T>
+using Ctx = kors::async::Ctx<T>;
 
-namespace muse::shortcuts {
-class MacOSShortcutsInstanceModel : public ShortcutsInstanceModel
+template<typename T>
+inline Ctx<T> make_ctx(const T& data)
 {
-    Q_OBJECT
+    return kors::async::make_ctx<T>(data);
+}
 
-    QML_NAMED_ELEMENT(ShortcutsInstanceModel)
+template<typename T>
+using Task = kors::async::Task<T>;
 
-public:
-    explicit MacOSShortcutsInstanceModel(QObject* parent = nullptr);
+template<typename T>
+using Tasks = kors::async::Tasks<T>;
 
-private:
-    void doLoadShortcuts() override;
-    void doActivate(const QString& seq) override;
-
-    QHash<QString, QString> m_macSequenceMap;
-};
+template<typename T>
+inline void processTasks(const Asyncable* caller, const Tasks<T>& tasks, Ctx<T> ctx)
+{
+    kors::async::processTasks(caller, tasks, ctx);
+}
 }
