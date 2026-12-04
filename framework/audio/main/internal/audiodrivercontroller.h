@@ -97,5 +97,9 @@ private:
     async::Notification m_outputDeviceSampleRateChanged;
 
     bool m_retryOpenDevice = false;
+
+    //! FontDaw (FD-242): the driver in use, which differs from the saved one while the app runs on a
+    //! fallback driver. Empty until a driver was opened.
+    std::string m_activeAudioDriverName;
 };
 }
