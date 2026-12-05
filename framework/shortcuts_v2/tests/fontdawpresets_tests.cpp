@@ -146,10 +146,13 @@ TEST(Shortcuts_FontDawPresetsTests, IsRegistered)
     Shortcut b;
     b.command = rcommand::Command("test://unknown");
     Shortcut e;
-    list = { a, b, e };
+    Shortcut n;
+    n.command = rcommand::NONE_COMMAND;
+    list = { a, b, e, n };
     fontdaw::dropUnregistered(list, commands);
-    ASSERT_EQ(list.size(), 1u);
+    ASSERT_EQ(list.size(), 2u); // command://none is kept, the unknown and empty ones are gone
     EXPECT_EQ(list.at(0).command, rcommand::Command("test://known"));
+    EXPECT_EQ(list.at(1).command, rcommand::NONE_COMMAND);
 }
 
 TEST(Shortcuts_FontDawPresetsTests, MakeUserPresetId)
@@ -278,6 +281,7 @@ TEST(Shortcuts_FontDawPresetsTests, ReadUserPreset_RejectsMalformedFiles)
         { "sequence-not-string", "{ " + head + R"(, "shortcuts": [ { "scope": "TEST", "shortcuts": [ { "command": "test://a", "sequences": [ 1 ] } ] } ] })" },
         { "version-string", R"({ "version": "1", "title": "Mine", "parent": "shortcuts_azerty", "shortcuts": [] })" },
         { "title-number", R"({ "version": 1, "title": 3, "parent": "shortcuts_azerty", "shortcuts": [] })" },
+        { "title-html", R"({ "version": 1, "title": "<b>x</b>", "parent": "shortcuts_azerty", "shortcuts": [] })" },
         { "root-array", "[]" },
     };
 
@@ -327,3 +331,11 @@ TEST(Shortcuts_FontDawPresetsTests, ValidTitle_RejectsControlCharacters)
     EXPECT_EQ(fontdaw::validTitle("Åäö fine"), "Åäö fine");
 }
 
+// FD-266: a title is shown as rich text by a label, so it must not contain a tag; "&" is fine
+TEST(Shortcuts_FontDawPresetsTests, ValidTitle_RejectsAngleBrackets)
+{
+    EXPECT_EQ(fontdaw::validTitle("a<b"), "");
+    EXPECT_EQ(fontdaw::validTitle("a>b"), "");
+    EXPECT_EQ(fontdaw::validTitle("<a href=x>x</a>"), "");
+    EXPECT_EQ(fontdaw::validTitle("Tom & Jerry"), "Tom & Jerry");
+}

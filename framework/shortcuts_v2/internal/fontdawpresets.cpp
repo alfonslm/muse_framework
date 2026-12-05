@@ -180,6 +180,9 @@ std::string fontdaw::validTitle(const std::string& title)
         if (c < 0x20 || c == 0x7f) { // control characters and line breaks
             return std::string();
         }
+        if (c == '<' || c == '>') { // FontDaw (FD-266): the title is shown by a label that renders rich text
+            return std::string();
+        }
     }
     if (trimmed.empty() || String::fromStdString(trimmed).size() > USER_PRESET_TITLE_MAX) {
         return std::string();
@@ -482,7 +485,7 @@ bool fontdaw::isRegistered(const rcommand::Command& command, const rcommand::ICo
 void fontdaw::dropUnregistered(ShortcutList& shortcuts, const rcommand::ICommandsRegister& commands)
 {
     auto it = std::remove_if(shortcuts.begin(), shortcuts.end(), [&commands](const Shortcut& sc) {
-        if (isRegistered(sc.command, commands)) {
+        if (sc.command == rcommand::NONE_COMMAND || isRegistered(sc.command, commands)) { // FontDaw (A3): none is kept
             return false;
         }
         LOGW() << "ignoring a shortcut for an unknown command in a built-in preset: " << sc.command;
