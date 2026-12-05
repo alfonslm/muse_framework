@@ -207,6 +207,27 @@ TEST(Shortcuts_FontDawPresetsTests, ApplyRenames_NewEntryWinsOverTheOldOne)
     EXPECT_EQ(list.at(0).sequences, std::vector<std::string> { "B" });
 }
 
+// FontDaw (FD-262): an empty row of the new command is a by-product of a save; the old entry has the keys
+TEST(Shortcuts_FontDawPresetsTests, ApplyRenames_OldEntryTakesOverAnEmptyNewRow)
+{
+    ShortcutList list;
+    Shortcut oldSc;
+    oldSc.command = rcommand::Command("test://old");
+    oldSc.scope = "S";
+    oldSc.sequences = { "A" };
+    Shortcut newSc;
+    newSc.command = rcommand::Command("test://new");
+    newSc.scope = "S";
+    list = { oldSc, newSc };
+
+    fontdaw::applyRenames(list, { { "test://old", "test://new" } });
+
+    ASSERT_EQ(list.size(), 1u);
+    EXPECT_EQ(list.at(0).command, rcommand::Command("test://new"));
+    EXPECT_EQ(list.at(0).scope, "S");
+    EXPECT_EQ(list.at(0).sequences, std::vector<std::string> { "A" });
+}
+
 TEST(Shortcuts_FontDawPresetsTests, ApplyRenames_OnlyTheOldEntryIsRenamed)
 {
     ShortcutList list;

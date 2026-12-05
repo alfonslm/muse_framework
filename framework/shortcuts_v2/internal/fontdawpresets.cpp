@@ -424,22 +424,45 @@ void fontdaw::applyRenames(ShortcutList& shortcuts, const std::map<std::string, 
         return;
     }
 
-    // FontDaw (FD-256): a list that already has a row for the new command keeps that one; the
-    // old entry is dropped, not renamed into a second row
-    std::set<rcommand::Command> present;
+    // FontDaw (FD-256, FD-262): see the header for the rule
+    std::set<rcommand::Command> present; // commands with a row
+    std::set<rcommand::Command> keyed; // commands with a row that has sequences
     for (const Shortcut& sc : shortcuts) {
         present.insert(sc.command);
+        if (!sc.sequences.empty()) {
+            keyed.insert(sc.command);
+        }
     }
 
+    // targets whose rows are all empty and that an old entry is renamed to: the old entry takes over
+    std::set<rcommand::Command> takeOver;
+    for (const Shortcut& sc : shortcuts) {
+        auto it = renames.find(sc.command.toString());
+        if (it == renames.end()) {
+            continue;
+        }
+        const rcommand::Command renamed(it->second);
+        if (present.count(renamed) && !keyed.count(renamed)) {
+            takeOver.insert(renamed);
+        }
+    }
+
+    std::set<rcommand::Command> taken; // takeOver targets that already got their old entry
     ShortcutList result;
     for (Shortcut& sc : shortcuts) {
         auto it = renames.find(sc.command.toString());
         if (it != renames.end()) {
             const rcommand::Command renamed(it->second);
-            if (present.count(renamed)) {
+            if (takeOver.count(renamed)) {
+                if (!taken.insert(renamed).second) {
+                    continue; // a second old entry for the same new command
+                }
+            } else if (present.count(renamed)) {
                 continue;
             }
             sc.command = renamed;
+        } else if (takeOver.count(sc.command)) {
+            continue; // an empty row of the new command
         }
         result.push_back(std::move(sc));
     }
