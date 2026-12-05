@@ -80,6 +80,11 @@ public:
     //! The plugin's name in VST trace lines (vsttrace.h)
     void setTraceName(const std::string& name);
 
+    //! FontDaw (FD-232): the plugin asked for a restart because its latency changed (kLatencyChanged).
+    //! Set from any thread, polled by the engine.
+    bool latencyRestartRequested() const;
+    void clearLatencyRestartRequest();
+
 private:
     Steinberg::tresult beginEdit(Steinberg::Vst::ParamID id) override;
     Steinberg::tresult performEdit(Steinberg::Vst::ParamID id, Steinberg::Vst::ParamValue valueNormalized) override;
@@ -95,6 +100,9 @@ private:
     std::string m_traceName;
     int m_traceEditCount = 0;
     std::chrono::steady_clock::time_point m_traceEditWindowStart;
+
+    //! FontDaw (FD-232)
+    std::atomic<bool> m_latencyRestartRequested { false };
 };
 }
 

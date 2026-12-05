@@ -67,6 +67,7 @@ public:
     async::Channel<secs_t> playbackPositionChanged() const override;
 
     PlaybackPositionAnchor playbackPositionAnchor() const override;
+
     async::Channel<PlaybackPositionAnchor> playbackPositionAnchorChanged() const override;
 
     // IPlayhead interface
@@ -76,6 +77,9 @@ public:
     Loop loop() const override;
     int64_t processedSamples() const override;
     int64_t blockPresentationTimeNs() const override;
+
+    //! FontDaw (FD-232): the total delay of the delay compensation, in frames, added to the time each block is heard
+    void setCompensationLatency(samples_t frames);
 
 private:
 
@@ -149,5 +153,8 @@ private:
 
     bool m_flushSoundOnSeek = true;
     std::set<AudioSourceNodePtr> m_notYetReadyToPlayTracks;
+
+    //! FontDaw (FD-232)
+    std::atomic<samples_t> m_compensationLatency = 0;
 };
 }

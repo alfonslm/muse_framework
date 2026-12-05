@@ -177,3 +177,21 @@ void VstFxProcessor::resetState()
     m_vstAudioClient->setIsActive(false);
     m_vstAudioClient->setIsActive(true);
 }
+
+//! FontDaw (FD-232): 0 until the plugin has loaded, since it passes audio through until then
+samples_t VstFxProcessor::latencySamples() const
+{
+    return m_inited ? m_vstAudioClient->latencySamples() : 0;
+}
+
+bool VstFxProcessor::latencyRestartRequested() const
+{
+    return m_inited && m_vstAudioClient->latencyRestartRequested();
+}
+
+void VstFxProcessor::restartForLatencyChange()
+{
+    if (m_inited) {
+        m_vstAudioClient->restartForLatencyChange();
+    }
+}

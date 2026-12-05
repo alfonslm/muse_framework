@@ -63,6 +63,11 @@ public:
     //! NOTE Deactivates and reactivates the plugin, which clears its state
     void resetState() override;
 
+    //! FontDaw (FD-232): plugin delay compensation
+    audio::samples_t latencySamples() const override;
+    bool latencyRestartRequested() const override;
+    void restartForLatencyChange() override;
+
 private:
     bool m_inited = false;
 

@@ -126,11 +126,12 @@ public:
     virtual async::Promise<AutomatedControlParamsChanges> automatedControlParamsChanges(const TrackId trackId) const = 0;
 
     // Export
-    virtual async::Promise<bool> saveSoundTrack(const SoundTrackFormat& format, io::IODevice& dstDevice) = 0;
+    //! FontDaw: resolves with what the export measured (the peak of each written file), see SoundTrackResult
+    virtual async::Promise<SoundTrackResult> saveSoundTrack(const SoundTrackFormat& format, io::IODevice& dstDevice) = 0;
     //! NOTE Renders several files (one per target, e.g. one per part of a score) at the same
     //! time, instead of a full separate render for each one. Each track is rendered only once.
-    virtual async::Promise<bool> saveSoundTracks(const SoundTrackFormat& format, const SoundTrackTargetList& targets,
-                                                 const SoundTracksExportOptions& options = {}) = 0;
+    virtual async::Promise<SoundTrackResult> saveSoundTracks(const SoundTrackFormat& format, const SoundTrackTargetList& targets,
+                                                             const SoundTracksExportOptions& options = {}) = 0;
     virtual void abortSavingAllSoundTracks() = 0;
     virtual SaveSoundTrackProgress saveSoundTrackProgressChanged() const = 0;
 };

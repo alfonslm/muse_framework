@@ -53,5 +53,8 @@ public:
     //! blockPresentationTimeNs - steady clock time at which the first sample of the block
     //! is expected to be heard (see audioclock.h), zero if unknown
     virtual samples_t process(float* buffer, samples_t samplesPerChannel, int64_t blockPresentationTimeNs) = 0;
+
+    //! FontDaw (FD-232): on the engine thread, on each worker tick: plugin latency changes (delay compensation)
+    virtual void pollLatencyChanges() {}
 };
 }

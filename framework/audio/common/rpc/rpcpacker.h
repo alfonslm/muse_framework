@@ -89,6 +89,8 @@ void pack_custom(muse::msgpack::Packer& p, const muse::audio::AudioSampleFormat&
 void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::AudioSampleFormat& value);
 void pack_custom(muse::msgpack::Packer& p, const muse::audio::SoundTrackFormat& value);
 void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::SoundTrackFormat& value);
+void pack_custom(muse::msgpack::Packer& p, const muse::audio::SoundTrackResult& value);
+void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::SoundTrackResult& value);
 
 void pack_custom(muse::msgpack::Packer& p, const muse::audio::SaveSoundTrackStage& value);
 void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::SaveSoundTrackStage& value);
@@ -325,12 +327,12 @@ inline void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::AutomatableVa
 
 inline void pack_custom(muse::msgpack::Packer& p, const muse::audio::ControlParams& value)
 {
-    p.process(value.volume, value.balance, value.muted);
+    p.process(value.volume, value.balance, value.muted, value.clipAtFullScale);
 }
 
 inline void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::ControlParams& value)
 {
-    p.process(value.volume, value.balance, value.muted);
+    p.process(value.volume, value.balance, value.muted, value.clipAtFullScale);
 }
 
 inline void pack_custom(muse::msgpack::Packer& p, const muse::audio::TrackParams& value)
@@ -443,6 +445,18 @@ inline void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::SoundTrackFor
 {
     p.process(value.type, value.outputSpec, value.sampleFormat, value.bitRate,
               value.leadingSilenceDuration, value.trailingSilenceDuration);
+}
+
+inline void pack_custom(muse::msgpack::Packer& p, const muse::audio::SoundTrackResult& value)
+{
+    p.process(value.peaks);
+}
+
+inline void unpack_custom(muse::msgpack::UnPacker& p, muse::audio::SoundTrackResult& value)
+{
+    //! FontDaw: unpacking a vector appends, so start from an empty one
+    value.peaks.clear();
+    p.process(value.peaks);
 }
 
 inline void pack_custom(muse::msgpack::Packer& p, const muse::audio::SaveSoundTrackStage& value)

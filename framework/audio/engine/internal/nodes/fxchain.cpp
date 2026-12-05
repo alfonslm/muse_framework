@@ -183,3 +183,65 @@ void FxChain::resetState()
         }
     }
 }
+
+//! FontDaw (FD-232): the bypass lines of the chain's nodes, and the spec passed on to them
+void FxChain::prepareBypassLines(const OutputSpec& spec, samples_t maxBlockFrames)
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->prepareBypassLine(spec, maxBlockFrames);
+        }
+    }
+}
+
+void FxChain::applyBypassLines(const OutputSpec& spec)
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->applyBypassLine(spec);
+        }
+    }
+}
+
+void FxChain::collectGarbage()
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->collectGarbage();
+        }
+    }
+}
+
+void FxChain::clearBypassLines()
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->clearBypassLine();
+        }
+    }
+}
+
+void FxChain::takeBypassLinesFrom(const FxChain& old)
+{
+    for (auto& node : m_nodes) {
+        FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node);
+        if (!fx) {
+            continue;
+        }
+
+        for (const auto& oldNode : old.m_nodes) {
+            FxNodePtr oldFx = std::dynamic_pointer_cast<FxNode>(oldNode);
+            if (oldFx && oldFx->processor() == fx->processor()) {
+                fx->takeBypassLineFrom(*oldFx);
+                break;
+            }
+        }
+    }
+}
+
+void FxChain::onOutputSpecChanged(const OutputSpec& spec)
+{
+    for (auto& node : m_nodes) {
+        node->setOutputSpec(spec);
+    }
+}

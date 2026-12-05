@@ -31,6 +31,7 @@
 #include "audio/common/audioutils.h"
 
 #include "nodes/trackchain.h"
+#include "dsp/audiomathutils.h"
 #include "nodes/audiosourcenode.h"
 #include "nodes/signalnode.h"
 #include "nodes/automationcontrolnode.h"
@@ -145,6 +146,11 @@ void AudioContext::onOutputSpecChanged(const OutputSpec& outputSpec)
     } else {
         m_player->seek(TimePosition::zero(outputSpec.sampleRate));
     }
+
+    //! FontDaw (FD-232): plugins report their latency per setup; the cap depends on the sample rate.
+    //! A spec change runs inside an engine operation
+    clearAllCompensation();
+    updateLatencyCompensation(ApplyIn::RunningOperation, true);
 }
 
 // Setup tracks
@@ -421,6 +427,10 @@ void AudioContext::doAddTrack(const Track& track)
     m_trackAdded.send(trackId);
 
     updateNonMutedTrackCount();
+
+    //! FontDaw (FD-232): adding a track runs inside the request's LongOperation. Forced: new fx nodes need
+    //! their bypass lines even when the latencies did not change
+    updateLatencyCompensation(ApplyIn::RunningOperation, true);
 }
 
 void AudioContext::onSourceParamsChanged(Track& track, const AudioSourceParams& params)
@@ -442,6 +452,11 @@ void AudioContext::onControlParamsChanged(Track& track, const ControlParams& par
         control->setVolume(params.volume);
         control->setPan(params.balance);
         control->setMuted(params.muted);
+
+        //! FontDaw (FD-216): the master's Mastering mode; it is applied after the master chain in doSelfProcess
+        if (&track == &m_masterTrack) {
+            m_masterClipsAtFullScale.store(params.clipAtFullScale, std::memory_order_relaxed);
+        }
 
         //! NOTE For regular tracks
         if (mutedChanged && !params.muted && track.chain->source()) {
@@ -491,10 +506,231 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
         onShouldProcessDuringSilenceChanged(trackId, shouldProcess);
     });
 
+    //! FontDaw (FD-232): the effects kept from the old chain keep their bypass lines (a bypass toggle makes a
+    //! new chain around the same processors). This runs inside the request's operation
+    if (FxChainPtr oldFxChain = track.chain->fxChain()) {
+        fxChain->takeBypassLinesFrom(*oldFxChain);
+    }
+
     track.chain->setFxChain(fxChain);
     track.chain->rebuild();
 
     track.params.fxChain = fxChain->fxChainSpec();
+}
+
+// FontDaw (FD-232): plugin delay compensation (design: FontDawDev docs/fontdaw/design/delay-compensation)
+
+std::vector<FxChainPtr> AudioContext::allFxChains() const
+{
+    std::vector<FxChainPtr> chains;
+    for (const Track& t : m_tracks) {
+        if (FxChainPtr fx = t.chain->fxChain()) {
+            chains.push_back(fx);
+        }
+    }
+
+    if (FxChainPtr fx = m_masterTrack.chain->fxChain()) {
+        chains.push_back(fx);
+    }
+
+    return chains;
+}
+
+PathLatencies AudioContext::collectLatencies() const
+{
+    PathLatencies latencies;
+    for (const Track& t : m_tracks) {
+        if (t.type == TrackType::Aux_track) {
+            latencies.auxes[t.id] = t.chain->latencySamples();
+        } else {
+            latencies.tracks[t.id] = t.chain->latencySamples();
+        }
+    }
+
+    //! The master's FX CHAIN only: the master TrackChain's source is the mixer, which reports the
+    //! applied mixerLatency, so reading the chain would make the plan feed on itself
+    if (FxChainPtr fx = m_masterTrack.chain->fxChain()) {
+        latencies.master = fx->latencySamples();
+    }
+
+    return latencies;
+}
+
+void AudioContext::updateLatencyCompensation(ApplyIn in, bool force)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+
+    if (!m_player || !m_mixer) {
+        return;
+    }
+
+    PathLatencies latencies = collectLatencies();
+    if (!force && m_hasAppliedLatencies && latencies == m_appliedLatencies) {
+        return;
+    }
+
+    //! The mixer's spec, not the context's: during an export it is the export's (M1)
+    const OutputSpec spec = m_mixer->outputSpec();
+    const samples_t cap = static_cast<samples_t>(MAX_COMPENSATION_SECS * spec.sampleRate);
+    CompensationPlan plan = makeCompensationPlan(latencies, cap);
+    if (plan.capped) {
+        LOGW() << "Plugin delay compensation: a latency is above the cap of " << cap << " frames; compensated up to it";
+    }
+
+    //! Allocation, outside the apply
+    const samples_t maxBlock = std::max<samples_t>(spec.samplesPerChannel, 8192);
+    std::vector<FxChainPtr> fxChains = allFxChains();
+    for (const FxChainPtr& fx : fxChains) {
+        fx->prepareBypassLines(spec, maxBlock);
+    }
+    const samples_t total = plan.total;
+    auto prepared = std::make_shared<Mixer::PreparedCompensation>(m_mixer->prepareCompensation(plan));
+
+    Operation apply = [this, prepared, fxChains, total, spec]() {
+        m_mixer->applyCompensation(std::move(*prepared));
+        for (const FxChainPtr& fx : fxChains) {
+            fx->applyBypassLines(spec);
+        }
+        m_player->setCompensationLatency(total);
+    };
+
+    if (in == ApplyIn::OwnQuickOperation && m_execOperation) {
+        m_execOperation->execOperation(OperationType::QuickOperation, apply);
+    } else {
+        apply();
+    }
+
+    m_appliedLatencies = std::move(latencies);
+    m_hasAppliedLatencies = true;
+
+    LOGI() << "Plugin delay compensation: tracks " << plan.trackMax << ", auxes " << plan.auxMax
+           << ", master " << m_appliedLatencies.master << ", total " << plan.total << " frames";
+}
+
+//! FontDaw (FD-232): zeroes the mixer's lines and every fx node's bypass line (seek, the user's stop, export).
+//! Call only while nothing is processing
+void AudioContext::clearAllCompensation()
+{
+    m_mixer->clearCompensation();
+    for (const FxChainPtr& fx : allFxChains()) {
+        fx->clearBypassLines();
+    }
+}
+
+#ifdef MUSE_MODULE_AUDIO_EXPORT
+//! FontDaw (FD-232): the multi-file export's compensation: the same plan as the mixer's, made from the latencies
+//! at the export's spec; the aux latencies are the larger of the live aux and the workers' copies
+soundtrack::ExportCompensation AudioContext::makeExportCompensation(const std::map<TrackId, size_t>& trackIndexById,
+                                                                                         const OutputSpec& spec)
+{
+    PathLatencies latencies = collectLatencies();
+
+    const std::vector<const Track*> auxes = auxTracks();
+    for (size_t auxIdx = 0; auxIdx < auxes.size(); ++auxIdx) {
+        samples_t latency = latencies.auxes[auxes.at(auxIdx)->id];
+        for (const auto& auxChannels : m_exportAuxChannels) {
+            if (auxIdx < auxChannels.size() && auxChannels.at(auxIdx)) {
+                const samples_t copyLatency = auxChannels.at(auxIdx)->latencySamples();
+                if (copyLatency != latency) {
+                    LOGW() << "Export: an aux copy reports another latency than the aux (" << copyLatency << ", " << latency << ")";
+                }
+                latency = std::max(latency, copyLatency);
+            }
+        }
+        latencies.auxes[auxes.at(auxIdx)->id] = latency;
+    }
+
+    const samples_t cap = static_cast<samples_t>(MAX_COMPENSATION_SECS * spec.sampleRate);
+    const CompensationPlan plan = makeCompensationPlan(latencies, cap);
+
+    //! The bypass lines of the borrowed tracks and of the copies, at the export's spec
+    const samples_t maxBlock = std::max<samples_t>(spec.samplesPerChannel, 8192);
+    std::vector<FxChainPtr> fxChains = allFxChains();
+    for (const auto& auxChannels : m_exportAuxChannels) {
+        for (const TrackChainPtr& aux : auxChannels) {
+            if (aux && aux->fxChain()) {
+                fxChains.push_back(aux->fxChain());
+            }
+        }
+    }
+    for (const FxChainPtr& fx : fxChains) {
+        fx->prepareBypassLines(spec, maxBlock);
+        fx->applyBypassLines(spec);
+        fx->clearBypassLines();
+    }
+
+    soundtrack::ExportCompensation compensation;
+    compensation.trackDelays.assign(trackIndexById.size(), 0);
+    for (const auto& [trackId, index] : trackIndexById) {
+        auto it = plan.trackDelays.find(trackId);
+        if (it != plan.trackDelays.end() && index < compensation.trackDelays.size()) {
+            compensation.trackDelays[index] = it->second;
+        }
+    }
+
+    compensation.auxDelays.assign(auxes.size(), 0);
+    for (size_t auxIdx = 0; auxIdx < auxes.size(); ++auxIdx) {
+        auto it = plan.auxDelays.find(auxes.at(auxIdx)->id);
+        if (it != plan.auxDelays.end()) {
+            compensation.auxDelays[auxIdx] = it->second;
+        }
+    }
+
+    compensation.dryDelay = plan.dryDelay;
+    //! FontDaw (FD-218 step 2, not built): when the files go through the master, the trim gains plan.total
+    compensation.trim = plan.mixerLatency;
+
+    LOGI() << "Export delay compensation: trim " << compensation.trim << " frames";
+    return compensation;
+}
+#endif
+
+void AudioContext::pollLatencyChanges()
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+
+    //! Replaced rings are freed one step later than the apply (S-d)
+    m_mixer->collectGarbage();
+    std::vector<FxChainPtr> fxChains = allFxChains();
+    for (const FxChainPtr& fx : fxChains) {
+        fx->collectGarbage();
+    }
+
+    //! kLatencyChanged in two steps (S-a): first the restart, while nothing processes, then the plan,
+    //! allocated outside any operation and applied in its own
+    bool restart = false;
+    for (const Track& t : m_tracks) {
+        restart = restart || t.chain->latencyRestartRequested();
+    }
+    restart = restart || m_masterTrack.chain->latencyRestartRequested();
+
+    if (restart) {
+        Operation op = [this]() {
+            for (Track& t : m_tracks) {
+                if (t.chain->latencyRestartRequested()) {
+                    t.chain->restartForLatencyChange();
+                }
+            }
+            if (FxChainPtr fx = m_masterTrack.chain->fxChain()) {
+                if (fx->latencyRestartRequested()) {
+                    fx->restartForLatencyChange();
+                }
+            }
+        };
+
+        if (m_execOperation) {
+            m_execOperation->execOperation(OperationType::QuickOperation, op);
+        } else {
+            op();
+        }
+    }
+
+    updateLatencyCompensation(ApplyIn::OwnQuickOperation);
+}
+
+const CompensationPlan& AudioContext::compensationPlan() const
+{
+    return m_mixer->compensationPlan();
 }
 
 void AudioContext::onAuxSendsParamsChanged(Track& track, const AuxSendsParams& params)
@@ -532,6 +768,9 @@ void AudioContext::removeTrack(const TrackId trackId)
     }
 
     m_trackRemoved.send(trackId);
+
+    //! FontDaw (FD-232): removing a track runs inside the request's LongOperation
+    updateLatencyCompensation(ApplyIn::RunningOperation);
 }
 
 void AudioContext::removeAllTracks()
@@ -676,6 +915,8 @@ void AudioContext::setSourceParams(const TrackId trackId, const AudioSourceParam
         if (t->params.source != params) {
             onSourceParamsChanged(*t, params);
             m_sourceParamsChanged.send(trackId, t->params.source);
+            //! FontDaw (FD-232): a new instrument may have another latency (a LongOperation request)
+            updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
 }
@@ -698,6 +939,9 @@ void AudioContext::setFxChainParams(const TrackId trackId, const AudioFxChain& p
         if (t->params.fxChain != params) {
             onFxChainParamsChanged(*t, params);
             m_fxChainParamsChanged.send(trackId, t->params.fxChain);
+            //! FontDaw (FD-232): a new fx chain (a LongOperation request). Forced: its new fx nodes need their
+            //! bypass lines even when the chain's latency is the same as before
+            updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
 }
@@ -837,12 +1081,16 @@ void AudioContext::seek(const secs_t newPosition, const bool flushSound)
 {
     ONLY_AUDIO_ENGINE_THREAD;
     m_player->seek(TimePosition::fromTime(newPosition, m_outputSpec.sampleRate), flushSound);
+    //! FontDaw (FD-232): old audio must not play after the jump; a seek runs inside an engine operation
+    clearAllCompensation();
 }
 
 void AudioContext::stop()
 {
     ONLY_AUDIO_ENGINE_THREAD;
     m_player->stop();
+    //! FontDaw (FD-232): the user's stop clears the lines (pause and the natural end let them drain)
+    clearAllCompensation();
 }
 
 void AudioContext::pause()
@@ -918,16 +1166,16 @@ async::Channel<PlaybackPositionAnchor> AudioContext::playbackPositionAnchorChang
 }
 
 // Export
-async::Promise<Ret> AudioContext::saveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
+async::Promise<RetVal<SoundTrackResult> > AudioContext::saveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
 {
-    return async::make_promise<Ret>([this, &dstDevice, format](auto resolve, auto) {
+    return async::make_promise<RetVal<SoundTrackResult> >([this, &dstDevice, format](auto resolve, auto) {
         ONLY_AUDIO_ENGINE_THREAD;
 
 #ifdef MUSE_MODULE_AUDIO_EXPORT
         //! NOTE The engine keeps handling requests while an export waits (e.g. for online sounds),
         //! so a second export could start meanwhile; it would share this one's state
         if (m_isSavingSoundTracks) {
-            return resolve(make_ret(Err::ExportInProgress, "another export is in progress"));
+            return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::ExportInProgress, "another export is in progress")));
         }
         m_isSavingSoundTracks = true;
 
@@ -947,18 +1195,19 @@ async::Promise<Ret> AudioContext::saveSoundTrack(io::IODevice& dstDevice, const 
         configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(false);
 
         listenInputProcessing([this, &dstDevice, format, lazyProcessingWasEnabled, resolve](Ret ret) {
+            RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
             if (ret) {
-                ret = doSaveSoundTrack(dstDevice, format);
+                result = doSaveSoundTrack(dstDevice, format);
             }
 
             configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(lazyProcessingWasEnabled);
             m_isSavingSoundTracks = false;
-            (void)resolve(ret);
+            (void)resolve(result);
         });
 
-        return async::Promise<Ret>::dummy_result();
+        return async::Promise<RetVal<SoundTrackResult> >::dummy_result();
 #else
-        return resolve(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
+        return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled")));
 #endif
     });
 }
@@ -966,16 +1215,16 @@ async::Promise<Ret> AudioContext::saveSoundTrack(io::IODevice& dstDevice, const 
 //! Renders several files at the same time (see export/README.md): waits for online sounds,
 //! validates the targets, prepares the effect copies, then runs the parallel export.
 //! Only one export can run at a time.
-async::Promise<Ret> AudioContext::saveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
-                                                  const SoundTracksExportOptions& options)
+async::Promise<RetVal<SoundTrackResult> > AudioContext::saveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
+                                                                          const SoundTracksExportOptions& options)
 {
-    return async::make_promise<Ret>([this, targets, format, options](auto resolve, auto) {
+    return async::make_promise<RetVal<SoundTrackResult> >([this, targets, format, options](auto resolve, auto) {
         ONLY_AUDIO_ENGINE_THREAD;
 
 #ifdef MUSE_MODULE_AUDIO_EXPORT
         //! NOTE See saveSoundTrack(): one export at a time
         if (m_isSavingSoundTracks) {
-            return resolve(make_ret(Err::ExportInProgress, "another export is in progress"));
+            return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::ExportInProgress, "another export is in progress")));
         }
         m_isSavingSoundTracks = true;
 
@@ -995,10 +1244,10 @@ async::Promise<Ret> AudioContext::saveSoundTracks(const SoundTrackTargetList& ta
         configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(false);
 
         listenInputProcessing([this, targets, format, options, lazyProcessingWasEnabled, resolve](Ret ret) {
-            auto finish = [this, lazyProcessingWasEnabled, resolve](const Ret& ret) {
+            auto finish = [this, lazyProcessingWasEnabled, resolve](const RetVal<SoundTrackResult>& result) {
                 configuration()->setIsLazyProcessingOfOnlineSoundsEnabled(lazyProcessingWasEnabled);
                 m_isSavingSoundTracks = false;
-                (void)resolve(ret);
+                (void)resolve(result);
             };
 
             if (ret) {
@@ -1006,28 +1255,29 @@ async::Promise<Ret> AudioContext::saveSoundTracks(const SoundTrackTargetList& ta
             }
 
             if (!ret) {
-                finish(ret);
+                finish(RetVal<SoundTrackResult>::make_ret(ret));
                 return;
             }
 
             //! NOTE Every worker needs its own copy of the aux channels, and VST copies finish
             //! loading asynchronously (on the main thread), so wait for them before rendering
             prepareExportAuxCopies(targets, exportWorkerCount(targets), [this, targets, format, options, finish](Ret ret) {
+                RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
                 if (ret) {
-                    ret = doSaveSoundTracks(targets, format, options);
+                    result = doSaveSoundTracks(targets, format, options);
                 }
 
                 releaseExportAuxCopies();
-                finish(ret);
+                finish(result);
             });
         });
 
-        return async::Promise<Ret>::dummy_result();
+        return async::Promise<RetVal<SoundTrackResult> >::dummy_result();
 #else
         UNUSED(targets);
         UNUSED(format);
         UNUSED(options);
-        return resolve(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
+        return resolve(RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled")));
 #endif
     });
 }
@@ -1127,13 +1377,16 @@ void AudioContext::listenInputProcessing(std::function<void(const Ret&)> complet
 #endif
 }
 
-Ret AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
+RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackFormat& format)
 {
 #ifdef MUSE_MODULE_AUDIO_EXPORT
     using namespace muse::audio::soundtrack;
 
     const secs_t totalDuration = m_player->duration();
-    auto writer = std::make_shared<SoundTrackWriter>(dstDevice, format, totalDuration, m_mixer);
+    //! FontDaw (FD-218): the export renders through the master chain (master fx, master fader),
+    //! as it is heard; the writer measures the clip warning's peak after it. Mastering mode's
+    //! clamp is not in the chain (see doSelfProcess), so the export keeps float headroom (FD-216)
+    auto writer = std::make_shared<SoundTrackWriter>(dstDevice, format, totalDuration, m_masterTrack.chain);
 
     writer->progress().progressChanged().onReceive(this, [this](int64_t current, int64_t total, std::string /*title*/) {
         m_saveSoundTracksProgress.progress.send(current, total, SaveSoundTrackStage::WritingSoundTrack);
@@ -1151,12 +1404,27 @@ Ret AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackForm
     // Otherwise the real time driver renders the shared graph (mixer, FX) concurrently
     // with the export, which is a data race on shared processors such as the reverb.
     Ret ret;
-    Operation func = [this, writer, &ret]() {
+    Operation func = [this, writer, &ret, &format]() {
         setMode(ProcessMode::PlayingOffline);
+
+        //! FontDaw (FD-232, M1): the export's spec first (each plugin runs its setup again and may report
+        //! another latency), then the plan from the latencies pulled now, then the trim. This runs inside
+        //! the export's LongOperation, so the plan is applied directly
+        m_masterTrack.chain->setOutputSpec(format.outputSpec);
+        updateLatencyCompensation(ApplyIn::RunningOperation, true);
+        clearAllCompensation();
+        writer->setLatencyTrim(m_mixer->compensationPlan().total);
+
         ret = writer->write();
-        m_mixer->setOutputSpec(outputSpec());
+
+        //! FontDaw (FD-218): the writer set the export's spec on the whole master chain, mixer included
+        m_masterTrack.chain->setOutputSpec(outputSpec());
         setMode(ProcessMode::Idle);
         m_player->seek(TimePosition::zero(m_outputSpec.sampleRate));
+
+        //! FontDaw (FD-232): back to the session's plan, also after an abort or an error
+        updateLatencyCompensation(ApplyIn::RunningOperation, true);
+        clearAllCompensation();
     };
 
     if (m_execOperation) {
@@ -1167,16 +1435,21 @@ Ret AudioContext::doSaveSoundTrack(io::IODevice& dstDevice, const SoundTrackForm
 
     m_saveSoundTracksProgress.aborted.disconnect(this);
 
-    return ret;
+    //! FontDaw: the peak is reported only for a successful export
+    RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
+    if (ret) {
+        result.val.peaks = { writer->peak() };
+    }
+    return result;
 #else
-    return make_ret(Err::DisabledAudioExport, "audio export is disabled");
+    return RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
 #endif
 }
 
 //! Builds the writer's track and file lists from the targets (each track once) and runs it
 //! inside execOperation, like the single-file export.
-Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
-                                    const SoundTracksExportOptions& options)
+RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const SoundTrackFormat& format,
+                                                         const SoundTracksExportOptions& options)
 {
 #ifdef MUSE_MODULE_AUDIO_EXPORT
     using namespace muse::audio::soundtrack;
@@ -1218,7 +1491,7 @@ Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const S
             if (it == trackIndexById.end()) {
                 const Track* t = track(trackId);
                 IF_ASSERT_FAILED(t && t->chain) {
-                    return make_ret(Err::InvalidTrackId);
+                    return RetVal<SoundTrackResult>::make_ret(make_ret(Err::InvalidTrackId));
                 }
 
                 ParallelSoundTrackWriter::Track writerTrack;
@@ -1267,15 +1540,33 @@ Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const S
     //! NOTE See the equivalent comment in doSaveSoundTrack: the offline render and the
     // source/engine state changes around it must run inside execOperation.
     Ret ret;
-    Operation func = [this, writer, &ret, &format]() {
+    Operation func = [this, writer, &ret, &format, trackIndexById]() {
         setMode(ProcessMode::PlayingOffline);
         //! NOTE The writer processes the tracks itself (not through the mixer),
         //! the mixer only passes the export output spec on to them
         m_mixer->setOutputSpec(format.outputSpec);
+
+        //! FontDaw (FD-232, M1): the spec first, on the borrowed tracks (above) and on the workers' aux copies,
+        //! which are the instances that render; then the project's one plan from the latencies pulled now
+        for (auto& auxChannels : m_exportAuxChannels) {
+            for (TrackChainPtr& aux : auxChannels) {
+                if (aux) {
+                    aux->setOutputSpec(format.outputSpec);
+                    aux->setMode(ProcessMode::PlayingOffline);
+                }
+            }
+        }
+        writer->setCompensation(makeExportCompensation(trackIndexById, format.outputSpec));
+
         ret = writer->write();
+
         m_mixer->setOutputSpec(outputSpec());
         setMode(ProcessMode::Idle);
         m_player->seek(TimePosition::zero(m_outputSpec.sampleRate));
+
+        //! FontDaw (FD-232): back to the session's plan, also after an abort or an error
+        updateLatencyCompensation(ApplyIn::RunningOperation, true);
+        clearAllCompensation();
     };
 
     if (m_execOperation) {
@@ -1286,12 +1577,17 @@ Ret AudioContext::doSaveSoundTracks(const SoundTrackTargetList& targets, const S
 
     m_saveSoundTracksProgress.aborted.disconnect(this);
 
-    return ret;
+    //! FontDaw: the peaks are reported only for a successful export
+    RetVal<SoundTrackResult> result = RetVal<SoundTrackResult>::make_ret(ret);
+    if (ret) {
+        result.val.peaks = writer->peaks();
+    }
+    return result;
 #else
     UNUSED(targets);
     UNUSED(format);
     UNUSED(options);
-    return make_ret(Err::DisabledAudioExport, "audio export is disabled");
+    return RetVal<SoundTrackResult>::make_ret(make_ret(Err::DisabledAudioExport, "audio export is disabled"));
 #endif
 }
 
@@ -1524,4 +1820,11 @@ void AudioContext::doSelfProcess(float* buffer, samples_t samplesPerChannel)
 {
     ONLY_AUDIO_PROC_THREAD;
     m_playheadNode->process(buffer, samplesPerChannel);
+
+    //! FontDaw (FD-216): Mastering mode clamps the real-time output after the master chain and its
+    //! meter (which therefore still measures before the clamp). The offline export does not pass
+    //! here (it renders from the master chain, FD-218); the check is a guard.
+    if (m_masterClipsAtFullScale.load(std::memory_order_relaxed) && mode() != ProcessMode::PlayingOffline) {
+        dsp::clampToFullScale(buffer, static_cast<size_t>(samplesPerChannel) * m_outputSpec.audioChannelCount);
+    }
 }

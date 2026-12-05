@@ -39,6 +39,11 @@ public:
     void remove(IAudioNodePtr node);
     void clear();
 
+    //! FontDaw (FD-232): the latency of a chain is the sum of its nodes' latencies
+    samples_t latencySamples() const override;
+    bool latencyRestartRequested() const override;
+    void restartForLatencyChange() override;
+
 protected:
 
     void doSelfProcess(float*, samples_t) override {}
@@ -94,6 +99,39 @@ void ChainNode<T>::remove(IAudioNodePtr node)
     if (removed) {
         node->disconnectAll();
         rebuild();
+    }
+}
+
+//! FontDaw (FD-232): plugin delay compensation (latencySamples, latencyRestartRequested, restartForLatencyChange)
+template<typename T>
+samples_t ChainNode<T>::latencySamples() const
+{
+    samples_t sum = 0;
+    for (const auto& node : m_nodes) {
+        sum += node->latencySamples();
+    }
+    return sum;
+}
+
+template<typename T>
+bool ChainNode<T>::latencyRestartRequested() const
+{
+    for (const auto& node : m_nodes) {
+        if (node->latencyRestartRequested()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+//! Restarts only the nodes that asked for it
+template<typename T>
+void ChainNode<T>::restartForLatencyChange()
+{
+    for (auto& node : m_nodes) {
+        if (node->latencyRestartRequested()) {
+            node->restartForLatencyChange();
+        }
     }
 }
 

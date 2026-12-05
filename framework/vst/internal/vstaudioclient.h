@@ -21,6 +21,7 @@
  */
 #pragma once
 
+#include <atomic> //! FontDaw (FD-232)
 #include <utility>
 #include <vector>
 
@@ -84,6 +85,13 @@ public:
 
     ParamsMapping paramsMapping(const std::set<Steinberg::Vst::CtrlNumber>& controllers) const;
 
+    //! FontDaw (FD-232): the plugin's latency, read after each setup and activation; safe from any thread
+    audio::samples_t latencySamples() const;
+    //! FontDaw (FD-232): the plugin asked for a restart because its latency changed (kLatencyChanged)
+    bool latencyRestartRequested() const;
+    //! FontDaw (FD-232): the VST3 sequence for kLatencyChanged. Call only while the plugin is not processing
+    void restartForLatencyChange();
+
 private:
     IAudioProcessorPtr pluginProcessor() const;
     PluginComponentPtr pluginComponent() const;
@@ -120,6 +128,9 @@ private:
     void traceProcessContext(const char* reason);
     void traceBeforeProcess(audio::samples_t samplesPerChannel);
     void traceAfterProcess(audio::samples_t samplesPerChannel);
+
+    //! FontDaw (FD-232): reads the plugin's latency into m_latencySamples
+    void readLatency();
 
     bool m_isActive = false;
     bool m_isOffline = false;
@@ -186,5 +197,8 @@ private:
         audio::samples_t soundSearchStart = 0;
     };
     TraceState m_trace;
+
+    //! FontDaw (FD-232)
+    std::atomic<audio::samples_t> m_latencySamples { 0 };
 };
 }

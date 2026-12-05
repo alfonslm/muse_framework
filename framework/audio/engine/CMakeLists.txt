@@ -66,6 +66,8 @@ else()
         internal/enginecontroller.h
         internal/enginerpccontroller.cpp
         internal/enginerpccontroller.h
+        internal/latencycompensation.cpp
+        internal/latencycompensation.h
         internal/mixer.cpp
         internal/mixer.h
         internal/contextplayer.cpp
@@ -109,6 +111,8 @@ else()
 
         # DSP
         internal/dsp/envelopefilterconfig.h
+        internal/dsp/compensationdelay.cpp
+        internal/dsp/compensationdelay.h
         internal/dsp/compressor.cpp
         internal/dsp/compressor.h
         internal/dsp/limiter.cpp

@@ -114,14 +114,33 @@ Steinberg::tresult VstComponentHandler::endEdit(Steinberg::Vst::ParamID /*id*/)
     return Steinberg::kResultOk;
 }
 
+//! FontDaw (FD-232): kLatencyChanged only sets a flag, which the engine polls; the restart and the new
+//! compensation run on the engine. A plugin may call this on any thread (some do on the audio thread),
+//! so nothing is sent or allocated here. Other flags are ignored as before.
 Steinberg::tresult VstComponentHandler::restartComponent(Steinberg::int32 flags)
 {
+    const bool latencyChanged = (flags & Steinberg::Vst::RestartFlags::kLatencyChanged) != 0;
+    if (latencyChanged) {
+        m_latencyRestartRequested.store(true, std::memory_order_release);
+    }
+
     if (trace::isEnabled()) {
-        trace::log("%s asks the host to restart the component: %s (ignored)", m_traceName.c_str(),
-                   trace::restartFlagsToString(flags).c_str());
+        trace::log("%s asks the host to restart the component: %s (%s)", m_traceName.c_str(),
+                   trace::restartFlagsToString(flags).c_str(), latencyChanged ? "latency: restart requested" : "ignored");
     }
 
     return Steinberg::kResultOk;
+}
+
+//! FontDaw (FD-232): polled by the engine; cleared after the restart
+bool VstComponentHandler::latencyRestartRequested() const
+{
+    return m_latencyRestartRequested.load(std::memory_order_acquire);
+}
+
+void VstComponentHandler::clearLatencyRestartRequest()
+{
+    m_latencyRestartRequested.store(false, std::memory_order_release);
 }
 
 VstAdvancedHandler::VstAdvancedHandler(async::Notification notifier)

@@ -29,6 +29,8 @@
 
 #include "audio/common/audioerrors.h"
 
+#include "../dsp/audiomathutils.h"
+
 #include "encoderfactory.h"
 
 #include "log.h"
@@ -81,6 +83,8 @@ Ret SoundTrackWriter::write()
     if (!m_source || !m_encoderPtr) {
         return false;
     }
+
+    m_peak = 0.f;
 
     m_source->setOutputSpec(m_encoderPtr->format().outputSpec);
     m_source->setMode(ProcessMode::PlayingOffline);
@@ -142,10 +146,14 @@ Ret SoundTrackWriter::writeStreaming()
     }
 
     // Phase 2: actual audio data
+    //! FontDaw (FD-232): `m_latencyTrim` more frames are rendered, and the first `m_latencyTrim` are not encoded
     const samples_t audioEnd = m_leadingSilenceSamples + m_dataSamples;
+    const size_t channelCount = m_encoderPtr->format().outputSpec.audioChannelCount;
+    samples_t trimLeft = m_latencyTrim;
     while (framesWritten < audioEnd && !m_isAborted) {
+        const samples_t toEncode = audioEnd - framesWritten;
         const samples_t chunk = static_cast<samples_t>(
-            std::min<uint64_t>(m_renderStep, audioEnd - framesWritten));
+            std::min<uint64_t>(m_renderStep, toEncode + trimLeft));
 
         //! NOTE The mixer mixes additively and relies on the caller to zero the output buffer
         //! (real time does this via AudioEngine::fillSilent), so clear it before each block.
@@ -153,12 +161,25 @@ Ret SoundTrackWriter::writeStreaming()
 
         m_source->process(m_intermBuffer.data(), chunk);
 
-        const size_t encoded = m_encoderPtr->encode(chunk, m_intermBuffer.data());
+        const samples_t skip = std::min(trimLeft, chunk);
+        trimLeft -= skip;
+        const samples_t keep = std::min(chunk - skip, toEncode);
+        if (keep == 0) {
+            rpcChannel()->process();
+            continue;
+        }
+
+        const float* data = m_intermBuffer.data() + static_cast<size_t>(skip) * channelCount;
+
+        //! FontDaw: measure the mix before encoding (interleaved, only the encoded frames)
+        dsp::updatePeak(m_peak, data, static_cast<size_t>(keep) * channelCount);
+
+        const size_t encoded = m_encoderPtr->encode(keep, data);
         if (encoded == 0) {
             return make_ret(Err::ErrorEncode);
         }
 
-        framesWritten += chunk;
+        framesWritten += keep;
         sendProgress(framesWritten, m_totalSamples);
         rpcChannel()->process();
     }

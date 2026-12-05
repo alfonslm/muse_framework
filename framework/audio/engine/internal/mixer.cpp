@@ -21,6 +21,7 @@
  */
 #include "mixer.h"
 
+#include <algorithm>
 #include <sstream>
 
 #include "audio/common/audiosanitizer.h"
@@ -57,17 +58,14 @@ void Mixer::init()
 
 Ret Mixer::addTrack(TrackChainPtr trackChain, const AuxSendsParams& auxSends)
 {
-    const size_t outBufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
-
-    TrackData trackData;
-    trackData.trackId = trackChain->trackId();
-    trackData.chain = trackChain;
-    trackData.buffer.resize(outBufferSize);
+    //! FontDaw (FD-232): the entry is made by makeTrackData() (the same lines as before, plus the compensation line)
+    TrackData trackData = makeTrackData(trackChain);
+    const TrackId trackId = trackData.trackId;
 
     m_tracks.emplace_back(std::move(trackData));
     m_trackTasks.reserve(m_tracks.size());
 
-    setAuxSends(trackData.trackId, auxSends);
+    setAuxSends(trackId, auxSends);
 
     return make_ok();
 }
@@ -75,14 +73,8 @@ Ret Mixer::addTrack(TrackChainPtr trackChain, const AuxSendsParams& auxSends)
 Ret Mixer::addAuxTrack(TrackChainPtr trackChain)
 {
     ONLY_AUDIO_ENGINE_THREAD;
-    const size_t outBufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
 
-    TrackData trackData;
-    trackData.trackId = trackChain->trackId();
-    trackData.chain = trackChain;
-    trackData.buffer.resize(outBufferSize);
-
-    m_auxTracks.emplace_back(std::move(trackData));
+    m_auxTracks.emplace_back(makeTrackData(trackChain)); //! FontDaw (FD-232): see addTrack()
 
     return make_ok();
 }
@@ -114,15 +106,38 @@ void Mixer::setAuxSends(const TrackId trackId, const AuxSendsParams& auxSends)
     m_auxSends[trackId] = auxSends;
 }
 
+//! FontDaw (FD-232): refactored out of addTrack() and addAuxTrack(), which built the same entry inline
+//! (trackId, chain, a buffer of the output size); the line is new
+Mixer::TrackData Mixer::makeTrackData(TrackChainPtr trackChain) const
+{
+    const size_t outBufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
+
+    TrackData trackData;
+    trackData.trackId = trackChain->trackId();
+    trackData.chain = trackChain;
+    trackData.buffer.resize(outBufferSize);
+    //! FontDaw (FD-232): a line without a ring is a pass-through; the plan gives it a ring when it needs one
+    trackData.compensation = std::make_unique<dsp::CompensationDelay>();
+    trackData.compensation->setSampleRate(m_outputSpec.sampleRate);
+
+    return trackData;
+}
+
 void Mixer::onOutputSpecChanged(const OutputSpec& spec)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+
+    //! FontDaw (FD-232): the dry line's scratch buffer never grows on the audio thread
+    m_dryBuffer.assign(spec.samplesPerChannel * spec.audioChannelCount, 0.f);
+    m_dryCompensation.setSampleRate(spec.sampleRate);
     for (auto& t : m_tracks) {
         t.chain->setOutputSpec(spec);
+        t.compensation->setSampleRate(spec.sampleRate);
     }
 
     for (auto& t : m_auxTracks) {
         t.chain->setOutputSpec(spec);
+        t.compensation->setSampleRate(spec.sampleRate);
     }
 }
 
@@ -149,9 +164,30 @@ void Mixer::process(float* outBuffer, samples_t samplesPerChannel)
 
     const size_t outBufferSize = samplesPerChannel * m_outputSpec.audioChannelCount;
 
-    processTrackChannels(outBufferSize, samplesPerChannel);
+    //! FontDaw (FD-232): decided per block. Without delays and with nothing in flight, this is the
+    //! path as it was before delay compensation, bit for bit
+    const bool compensate = isCompensationActive();
+
+    //! FontDaw (FD-232, S1): when compensation stops, no line is processed any more: mark them all once
+    if (!compensate && m_wasCompensating) {
+        markAllLinesStale();
+    }
+    m_wasCompensating = compensate;
+
+    processTrackChannels(outBufferSize, samplesPerChannel, compensate);
 
     prepareAuxBuffers(outBufferSize);
+
+    //! FontDaw (FD-232): the tracks' sum goes through the dry line when it delays or still has frames in flight
+    const bool useDryLine = compensate && (m_dryCompensation.delay() > 0 || m_dryCompensation.hasOutput())
+                            && m_dryBuffer.size() >= outBufferSize;
+    float* dryBuffer = outBuffer;
+    if (useDryLine) {
+        dryBuffer = m_dryBuffer.data();
+        std::fill(m_dryBuffer.begin(), m_dryBuffer.begin() + outBufferSize, 0.f);
+    } else if (compensate) {
+        m_dryCompensation.markStale(); //! FontDaw (FD-232, S1)
+    }
 
     for (auto& t : m_tracks) {
         if (!t.processed) {
@@ -160,21 +196,29 @@ void Mixer::process(float* outBuffer, samples_t samplesPerChannel)
 
         //! NOTE If the signal is silent, do not write to the output buffer
         //! or the aux buffers
-        if (isChainSilent(t.chain)) {
+        //! FontDaw (FD-232): unless the track's line still had frames in flight
+        if (isChainSilent(t.chain) && !t.compensationBusy) {
             continue;
         }
 
-        mixOutputFromChannel(outBuffer, t.buffer.data(), outBufferSize);
+        mixOutputFromChannel(dryBuffer, t.buffer.data(), outBufferSize);
         writeTrackToAuxBuffers(t.buffer.data(), outBufferSize, m_auxSends[t.trackId]);
     }
 
-    processAuxChannels(outBuffer, samplesPerChannel);
+    if (useDryLine) {
+        m_dryCompensation.process(dryBuffer, samplesPerChannel);
+        mixOutputFromChannel(outBuffer, dryBuffer, outBufferSize);
+    }
+
+    processAuxChannels(outBuffer, samplesPerChannel, compensate);
 }
 
 void Mixer::processTrackChannels(size_t outBufferSize,
-                                 size_t samplesPerChannel)
+                                 size_t samplesPerChannel, bool compensate)
 {
-    auto processChannel = [outBufferSize, samplesPerChannel](TrackData& trackData) {
+    //! FontDaw (FD-232): `runChain` is false for a track that is left out this block but whose line still
+    //! has frames in flight: its input is silence, so the line drains (pause, the end, the idle filter)
+    auto processChannel = [outBufferSize, samplesPerChannel, compensate](TrackData& trackData, bool runChain) {
         IF_ASSERT_FAILED(trackData.chain) {
             return;
         }
@@ -184,11 +228,25 @@ void Mixer::processTrackChannels(size_t outBufferSize,
         }
 
         std::fill(trackData.buffer.begin(), trackData.buffer.begin() + outBufferSize, 0.f);
-        trackData.chain->process(trackData.buffer.data(), samplesPerChannel);
+        if (runChain) {
+            trackData.chain->process(trackData.buffer.data(), samplesPerChannel);
+        }
+
+        trackData.compensationBusy = false;
+        if (compensate && trackData.compensation) {
+            trackData.compensationBusy = trackData.compensation->hasOutput();
+            trackData.compensation->process(trackData.buffer.data(), samplesPerChannel);
+        }
+
         trackData.processed = true;
     };
 
     bool filterTracks = (m_mode == ProcessMode::Idle) && !m_tracksToProcessWhenIdle.empty();
+
+    //! FontDaw (FD-232): whether a track left out by the idle filter still has to drain its line
+    auto drains = [compensate](const TrackData& t) {
+        return compensate && t.compensation && t.compensation->hasOutput();
+    };
 
 #ifdef MUSE_THREADS_SUPPORT
     if (useMultithreading()) {
@@ -196,12 +254,19 @@ void Mixer::processTrackChannels(size_t outBufferSize,
         for (auto& t : m_tracks) {
             t.processed = false;
 
+            bool runChain = true;
             if (filterTracks && !muse::contains(m_tracksToProcessWhenIdle, t.trackId)) {
-                continue;
+                if (!drains(t)) {
+                    if (t.compensation) {
+                        t.compensation->markStale(); //! FontDaw (FD-232, S1)
+                    }
+                    continue;
+                }
+                runChain = false;
             }
 
-            m_trackTasks.emplace_back([tPtr = &t, processChannel] {
-                processChannel(*tPtr);
+            m_trackTasks.emplace_back([tPtr = &t, processChannel, runChain] {
+                processChannel(*tPtr, runChain);
             });
         }
         audioTaskScheduler()->submitRealtimeTasksAndWait(m_trackTasks);
@@ -211,11 +276,18 @@ void Mixer::processTrackChannels(size_t outBufferSize,
         for (auto& t : m_tracks) {
             t.processed = false;
 
+            bool runChain = true;
             if (filterTracks && !muse::contains(m_tracksToProcessWhenIdle, t.trackId)) {
-                continue;
+                if (!drains(t)) {
+                    if (t.compensation) {
+                        t.compensation->markStale(); //! FontDaw (FD-232, S1)
+                    }
+                    continue;
+                }
+                runChain = false;
             }
 
-            processChannel(t);
+            processChannel(t, runChain);
         }
     }
 }
@@ -308,25 +380,196 @@ void Mixer::writeTrackToAuxBuffers(const float* trackBuffer, size_t outBufferSiz
     }
 }
 
-void Mixer::processAuxChannels(float* buffer, samples_t samplesPerChannel)
+void Mixer::processAuxChannels(float* buffer, samples_t samplesPerChannel, bool compensate)
 {
     const size_t outBufferSize = samplesPerChannel * m_outputSpec.audioChannelCount;
 
     for (TrackData& aux : m_auxTracks) {
+        //! FontDaw (FD-232): an aux whose line still has frames in flight is processed until it has drained
+        aux.compensationBusy = compensate && aux.compensation && aux.compensation->hasOutput();
+
         //! NOTE Process when the aux received a signal this block (aux.processed) and/or if
         //! it's not yet silent (e.g. reverb is still ringing out)
-        if (!aux.processed && isChainSilent(aux.chain)) {
+        if (!aux.processed && isChainSilent(aux.chain) && !aux.compensationBusy) {
+            if (aux.compensation) {
+                aux.compensation->markStale(); //! FontDaw (FD-232, S1)
+            }
             continue;
         }
 
         float* auxBuffer = aux.buffer.data();
         aux.chain->process(auxBuffer, samplesPerChannel);
 
+        if (compensate && aux.compensation) {
+            aux.compensation->process(auxBuffer, samplesPerChannel);
+        }
+
         //! NOTE If the signal is silent, do not write to the output buffer
-        if (!isChainSilent(aux.chain)) {
+        if (!isChainSilent(aux.chain) || aux.compensationBusy) {
             mixOutputFromChannel(buffer, auxBuffer, outBufferSize);
         }
     }
+}
+
+// FontDaw (FD-232): plugin delay compensation
+
+bool Mixer::isCompensationActive() const
+{
+    if (m_planHasDelays || m_dryCompensation.hasOutput()) {
+        return true;
+    }
+
+    for (const TrackData& t : m_tracks) {
+        if (t.compensation && t.compensation->hasOutput()) {
+            return true;
+        }
+    }
+
+    for (const TrackData& aux : m_auxTracks) {
+        if (aux.compensation && aux.compensation->hasOutput()) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+samples_t Mixer::delayOf(const std::map<TrackId, samples_t>& delays, TrackId trackId) const
+{
+    auto it = delays.find(trackId);
+    return it != delays.end() ? it->second : 0;
+}
+
+//! The largest block a line must take at once. Generous, since a block can be larger than the spec says
+//! (an export renders in its own block size)
+static samples_t maxBlockFrames(const OutputSpec& spec)
+{
+    constexpr samples_t MIN_BLOCK = 8192;
+    return std::max<samples_t>(spec.samplesPerChannel, MIN_BLOCK);
+}
+
+void Mixer::prepareLine(const dsp::CompensationDelay& line, samples_t delay, TrackId trackId,
+                        std::map<TrackId, dsp::CompensationDelay::RingPtr>& rings) const
+{
+    if (delay == 0 || line.fits(delay, maxBlockFrames(m_outputSpec), m_outputSpec.audioChannelCount)) {
+        return;
+    }
+
+    rings[trackId] = dsp::CompensationDelay::makeRing(m_outputSpec.audioChannelCount, delay, maxBlockFrames(m_outputSpec));
+}
+
+Mixer::PreparedCompensation Mixer::prepareCompensation(const CompensationPlan& plan)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+
+    collectGarbage();
+
+    PreparedCompensation prepared;
+    prepared.plan = plan;
+
+    for (const TrackData& t : m_tracks) {
+        prepareLine(*t.compensation, delayOf(plan.trackDelays, t.trackId), t.trackId, prepared.rings);
+    }
+
+    for (const TrackData& aux : m_auxTracks) {
+        prepareLine(*aux.compensation, delayOf(plan.auxDelays, aux.trackId), aux.trackId, prepared.rings);
+    }
+
+    if (plan.dryDelay > 0 && !m_dryCompensation.fits(plan.dryDelay, maxBlockFrames(m_outputSpec), m_outputSpec.audioChannelCount)) {
+        prepared.dryRing = dsp::CompensationDelay::makeRing(m_outputSpec.audioChannelCount, plan.dryDelay,
+                                                            maxBlockFrames(m_outputSpec));
+    }
+
+    return prepared;
+}
+
+void Mixer::applyLine(dsp::CompensationDelay& line, samples_t delay, dsp::CompensationDelay::RingPtr ring)
+{
+    if (ring) {
+        if (auto old = line.adoptRing(std::move(ring))) {
+            m_retiredRings.push_back(std::move(old));
+        }
+    }
+
+    line.setDelay(delay);
+}
+
+void Mixer::applyCompensation(PreparedCompensation&& prepared)
+{
+    auto takeRing = [&prepared](TrackId trackId) {
+        auto it = prepared.rings.find(trackId);
+        return it != prepared.rings.end() ? std::move(it->second) : dsp::CompensationDelay::RingPtr();
+    };
+
+    for (TrackData& t : m_tracks) {
+        applyLine(*t.compensation, delayOf(prepared.plan.trackDelays, t.trackId), takeRing(t.trackId));
+    }
+
+    for (TrackData& aux : m_auxTracks) {
+        applyLine(*aux.compensation, delayOf(prepared.plan.auxDelays, aux.trackId), takeRing(aux.trackId));
+    }
+
+    applyLine(m_dryCompensation, prepared.plan.dryDelay, std::move(prepared.dryRing));
+
+    //! FontDaw (FD-232, S4): inside the operation, so the audio thread never sees the buffer change
+    const size_t bufferSize = m_outputSpec.samplesPerChannel * m_outputSpec.audioChannelCount;
+    if (m_dryBuffer.size() < bufferSize) {
+        m_dryBuffer.assign(bufferSize, 0.f);
+    }
+
+    m_compensationPlan = std::move(prepared.plan);
+    m_planHasDelays = m_compensationPlan.mixerLatency > 0;
+}
+
+void Mixer::clearCompensation()
+{
+    for (TrackData& t : m_tracks) {
+        if (t.compensation) {
+            t.compensation->clear();
+        }
+    }
+
+    for (TrackData& aux : m_auxTracks) {
+        if (aux.compensation) {
+            aux.compensation->clear();
+        }
+    }
+
+    m_dryCompensation.clear();
+}
+
+void Mixer::collectGarbage()
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    m_retiredRings.clear();
+}
+
+//! FontDaw (FD-232, S1)
+void Mixer::markAllLinesStale()
+{
+    for (TrackData& t : m_tracks) {
+        if (t.compensation) {
+            t.compensation->markStale();
+        }
+    }
+
+    for (TrackData& aux : m_auxTracks) {
+        if (aux.compensation) {
+            aux.compensation->markStale();
+        }
+    }
+
+    m_dryCompensation.markStale();
+}
+
+const CompensationPlan& Mixer::compensationPlan() const
+{
+    return m_compensationPlan;
+}
+
+samples_t Mixer::latencySamples() const
+{
+    return m_compensationPlan.mixerLatency;
 }
 
 std::string Mixer::dump() const

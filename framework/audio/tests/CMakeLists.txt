@@ -36,6 +36,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/wavdecoder_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/audiodecoder_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/clipaudionode_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/signalnode_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/musicaltimemap_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/codectestutils.h
     ${CMAKE_CURRENT_LIST_DIR}/sndfileaudiodecoder_tests.cpp
@@ -43,12 +44,28 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/audiodrivercontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/enginerpccontroller_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/playback_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/masterclip_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/latencycompensation_tests.cpp
 )
+
+# FontDaw: these test the WAV encoder and the sound track writer, which are built only with audio export
+if (MUSE_MODULE_AUDIO_EXPORT)
+    list(APPEND MODULE_TEST_SRC
+        ${CMAKE_CURRENT_LIST_DIR}/wavencoder_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/exportmasterchain_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/delaycompensation_tests.cpp
+        )
+endif()
 
 set(MODULE_TEST_LINK
     muse_audio
     muse_audio_codecs # the clip decoders, a library of their own (engine/internal/codecs)
 )
+
+# FontDaw (FD-218): exportmasterchain_tests builds a real AudioContext, whose headers include
+# others relative to framework/audio, as the engine itself does (engine/CMakeLists.txt)
+set(MODULE_TEST_INCLUDE ${CMAKE_CURRENT_LIST_DIR}/..)
 
 set(MODULE_TEST_DATA_ROOT ${CMAKE_CURRENT_LIST_DIR})
 

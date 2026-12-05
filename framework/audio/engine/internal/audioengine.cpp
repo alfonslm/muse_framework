@@ -167,6 +167,16 @@ async::Channel<OutputSpec> AudioEngine::outputSpecChanged() const
     return m_outputSpecChanged;
 }
 
+//! FontDaw (FD-232): the plugin delay compensation of every context follows its plugins' latencies
+void AudioEngine::pollLatencyChanges()
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+
+    for (auto& p : m_contexts) {
+        p.second->pollLatencyChanges();
+    }
+}
+
 void AudioEngine::execOperation(OperationType type, const Operation& func)
 {
     // wait end of processing

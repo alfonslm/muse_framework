@@ -81,6 +81,8 @@ private:
     void handleOutputDeviceChange();
     bool switchToDefaultAudioDriver(IAudioDriver::Spec* activeSpec = nullptr);
     bool reopenWithSpec(const IAudioDriver::Spec& spec);
+    AudioDeviceID fallbackOutputDevice() const; // FontDaw (FD-230)
+    bool isOutputDeviceAvailable(const AudioDeviceID& deviceId) const; // FontDaw (FD-230)
     void updateOutputSpec();
 
     IAudioDriver::Callback m_callback;
@@ -95,5 +97,9 @@ private:
     async::Notification m_outputDeviceSampleRateChanged;
 
     bool m_retryOpenDevice = false;
+
+    //! FontDaw (FD-242): the driver in use, which differs from the saved one while the app runs on a
+    //! fallback driver. Empty until a driver was opened.
+    std::string m_activeAudioDriverName;
 };
 }
