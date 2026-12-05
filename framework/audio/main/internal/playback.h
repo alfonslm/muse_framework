@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <memory>
+
 #include "../iplayback.h"
 #include "global/async/asyncable.h"
 #include "global/types/retval.h"
@@ -134,6 +136,11 @@ private:
     void removeTrackStreams(TrackId trackId) const;
 
     ValCh<bool> m_inited;
+
+    //! FontDaw: the ContextInit request is sent under the global context, so
+    //! cancelAllRequests(ctxId()) in the destructor does not cancel its response; the handler
+    //! checks this token instead, so that a late answer does not use the freed object (FD-172)
+    std::shared_ptr<bool> m_lifetimeToken = std::make_shared<bool>(true);
 
     async::Channel<TrackId> m_trackAdded;
     async::Channel<TrackId> m_trackRemoved;
