@@ -73,6 +73,10 @@ public:
     bool canDeletePreset(const std::string& presetName) const override;
     void deletePreset(const std::string& presetName) override;
 
+    std::vector<PresetInfo> presetInfos() const override; // FontDaw (A2)
+    RetVal<std::string> savePresetAs(const std::string& title) override; // FontDaw (A2)
+    async::Notification presetsChanged() const override; // FontDaw (A2)
+
     // for testflow tests
     void reload(bool onlyDef = false) override;
 
@@ -104,5 +108,6 @@ private:
     std::unordered_map<std::string, ShortcutList> m_additionalShortcutsMap;
     std::map<rcommand::Command, std::string> m_commandScopes;
     async::Notification m_shortcutsChanged;
+    async::Notification m_presetsChanged; // FontDaw (A2)
 };
 }
