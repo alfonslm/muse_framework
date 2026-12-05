@@ -89,6 +89,19 @@ TEST(Shortcuts_FontDawPresetsTests, ParseBuiltIn_MixedKeepsOrder)
     EXPECT_TRUE(infos.at(2).title.isEmpty());
 }
 
+// availableShortcutsPresets() uses this, so object entries keep their id
+TEST(Shortcuts_FontDawPresetsTests, BuiltInIds_FromObjectsAndNames)
+{
+    ShortcutsConfigurationMock mock;
+    ON_CALL(mock, builtInPresetInfos())
+    .WillByDefault(::testing::Return(fontdaw::parseBuiltInPresets({
+        object({ { "id", Val("shortcuts_musescore47") }, { "title", Val("MuseScore 4.7") } }),
+        Val("shortcuts_azerty") })));
+
+    const std::vector<std::string> expected = { "shortcuts_musescore47", "shortcuts_azerty" };
+    EXPECT_EQ(fontdaw::builtInIds(mock), expected);
+}
+
 // An entry without an id, or with the user presets' reserved prefix, is not a built-in preset
 TEST(Shortcuts_FontDawPresetsTests, ParseBuiltIn_SkipsEmptyAndReservedIds)
 {
