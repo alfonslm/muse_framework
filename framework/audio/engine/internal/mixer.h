@@ -72,7 +72,7 @@ public:
 
     std::string dump() const override;
 
-    //! FontDaw (FD-232): plugin delay compensation (design: FontDawDev docs/fontdaw/design/delay-compensation).
+    //! FontDaw (FD-232): plugin delay compensation (design: docs/fontdaw/design/delay-compensation).
     //! The rings a plan needs that the lines do not have yet; allocated on the engine thread, outside any operation
     struct PreparedCompensation {
         CompensationPlan plan;

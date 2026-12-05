@@ -518,7 +518,7 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     track.params.fxChain = fxChain->fxChainSpec();
 }
 
-// FontDaw (FD-232): plugin delay compensation (design: FontDawDev docs/fontdaw/design/delay-compensation)
+// FontDaw (FD-232): plugin delay compensation (design: docs/fontdaw/design/delay-compensation)
 
 std::vector<FxChainPtr> AudioContext::allFxChains() const
 {
