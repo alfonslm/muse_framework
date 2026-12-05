@@ -26,6 +26,7 @@
 #include <thread>
 #include <unordered_set>
 
+#include "global/async/async.h"
 #include "audio/common/audiosanitizer.h"
 #include "audio/common/audioerrors.h"
 #include "audio/common/audioutils.h"
@@ -1763,47 +1764,60 @@ void AudioContext::prepareExportAuxCopies(const SoundTrackTargetList& targets, s
     m_saveSoundTracksProgress.progress.send(0, 0, SaveSoundTrackStage::LoadingEffects);
 
     //! NOTE Not reset here or in releaseExportAuxCopies(): completed() runs the whole export
-    //! from inside this timer's callback. The next prepareExportAuxCopies() replaces it
-    m_exportAuxCopiesTimer = std::make_shared<Timer>(std::chrono::milliseconds(10));
-    std::weak_ptr<Timer> weakTimer = m_exportAuxCopiesTimer;
+    //! from inside the poll. The next prepareExportAuxCopies() replaces it
+    m_exportAuxCopiesWait = std::make_shared<ExportAuxCopiesWait>();
+    m_exportAuxCopiesWait->allReady = allReady;
+    m_exportAuxCopiesWait->completed = completed;
+    m_exportAuxCopiesWait->start = std::chrono::steady_clock::now();
+    std::weak_ptr<ExportAuxCopiesWait> weakWait = m_exportAuxCopiesWait;
 
     //! NOTE The export can be cancelled while it waits
-    m_saveSoundTracksProgress.aborted.onNotify(this, [this, weakTimer, completed]() {
+    m_saveSoundTracksProgress.aborted.onNotify(this, [this, weakWait]() {
         m_saveSoundTracksProgress.aborted.disconnect(this);
 
-        std::shared_ptr<Timer> timer = weakTimer.lock();
-        if (!timer || !timer->isActive()) {
+        std::shared_ptr<ExportAuxCopiesWait> wait = weakWait.lock();
+        if (!wait || !wait->active) {
             return;
         }
 
-        timer->stop();
-        completed(make_ret(Ret::Code::Cancel));
+        wait->active = false;
+        wait->completed(make_ret(Ret::Code::Cancel));
     });
 
-    m_exportAuxCopiesTimer->onTimeout(this, [this, weakTimer, allReady, completed]() {
-        //! NOTE A tick may still be queued after stop() or after the timer was replaced
-        std::shared_ptr<Timer> timer = weakTimer.lock();
-        if (!timer || !timer->isActive()) {
+    pollExportAuxCopies(weakWait);
+}
+
+//! The check of prepareExportAuxCopies(), queued to this (engine) thread, so it runs on every iteration
+//! of its event loop until the copies are loaded, the wait times out or the export is cancelled.
+//! As upstream's MuseSamplerWrapper::checkReadyToPlay(); the queued call is dropped if the context is deleted
+void AudioContext::pollExportAuxCopies(std::weak_ptr<ExportAuxCopiesWait> weakWait)
+{
+    async::Async::call(this, [this, weakWait]() {
+        ONLY_AUDIO_ENGINE_THREAD;
+
+        std::shared_ptr<ExportAuxCopiesWait> wait = weakWait.lock();
+        if (!wait || !wait->active) {
             return;
         }
 
-        if (allReady()) {
-            timer->stop();
+        if (wait->allReady()) {
+            wait->active = false;
             m_saveSoundTracksProgress.aborted.disconnect(this);
-            completed(make_ok());
+            wait->completed(make_ok());
             return;
         }
 
-        constexpr float LOADING_TIMEOUT_SECS = 60.f;
-        if (timer->secondsSinceStart() > LOADING_TIMEOUT_SECS) {
-            timer->stop();
+        constexpr std::chrono::seconds LOADING_TIMEOUT(60);
+        if (std::chrono::steady_clock::now() - wait->start > LOADING_TIMEOUT) {
+            wait->active = false;
             m_saveSoundTracksProgress.aborted.disconnect(this);
             LOGE() << "Timed out waiting for the export copies of the aux effects to load";
-            completed(make_ret(Err::InvalidFxParams));
+            wait->completed(make_ret(Err::InvalidFxParams));
+            return;
         }
-    });
 
-    m_exportAuxCopiesTimer->start();
+        pollExportAuxCopies(weakWait);
+    });
 }
 
 //! Releases the effect copies made by prepareExportAuxCopies().

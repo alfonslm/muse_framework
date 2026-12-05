@@ -137,8 +137,9 @@ async::Promise<Ret> Playback::init()
         }
 
         SavingSoundTrack& saving = it->second;
-        if (!saving.writeRet) {
-            // The file is already broken, the saving is rejected in the end
+        //! FontDaw: no device after abortSavingAllSoundTracks(): the app may have closed it already
+        if (!saving.dstDevice || !saving.writeRet) {
+            // The file is already broken (or cancelled), the saving is rejected in the end
             return;
         }
 
@@ -828,7 +829,8 @@ async::Promise<SoundTrackResult> Playback::saveSoundTracks(const SoundTrackForma
         for (const SoundTrackTarget& target : targets) {
             trackIds.insert(trackIds.end(), target.trackIds.cbegin(), target.trackIds.cend());
             trackCounts.push_back(target.trackIds.size());
-            // The engine writes to the device directly; only its address is sent, like in saveSoundTrack()
+            //! FontDaw: the engine writes to the device directly, so only its address is sent (unlike
+            //! saveSoundTrack(), which receives the bytes by chunks since upstream's chunked transfer)
             dstDevicePtrs.push_back(reinterpret_cast<uint64_t>(target.dstDevice));
         }
 
@@ -856,6 +858,14 @@ async::Promise<SoundTrackResult> Playback::saveSoundTracks(const SoundTrackForma
 void Playback::abortSavingAllSoundTracks()
 {
     ONLY_AUDIO_MAIN_THREAD;
+
+    //! FontDaw: the engine may still send a last chunk after the abort, when the app has closed and released
+    //! the device; forget the devices, so it is not written, and let the saving end as cancelled
+    for (auto& saving : m_savingSoundTracks) {
+        saving.second.dstDevice = nullptr;
+        saving.second.writeRet = muse::make_ret(Ret::Code::Cancel);
+    }
+
     Msg msg = rpc::make_request(ctxId(), MsgCode::AbortSavingAllSoundTracks);
     channel()->send(msg);
 }

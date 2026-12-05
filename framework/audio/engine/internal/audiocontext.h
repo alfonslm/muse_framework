@@ -28,7 +28,6 @@
 #include "nodes/audionode.h"
 
 #include "global/async/asyncable.h"
-#include "global/timer.h"
 
 #include "modularity/ioc.h"
 #include "iaudiofactory.h"
@@ -239,7 +238,16 @@ private:
     };
     std::vector<std::vector<TrackChainPtr> > m_exportAuxChannels; // [worker][aux index], null = not needed
     std::vector<ExportAuxCopy> m_exportAuxCopies;
-    std::shared_ptr<Timer> m_exportAuxCopiesTimer;
+    //! NOTE The wait of prepareExportAuxCopies() for the copies to load: polled on the engine thread's
+    //! own event loop (upstream's Timer runs on the main thread only since muse_framework 7466609bd)
+    struct ExportAuxCopiesWait {
+        std::function<bool()> allReady;
+        std::function<void(const Ret&)> completed;
+        std::chrono::steady_clock::time_point start;
+        bool active = true;
+    };
+    std::shared_ptr<ExportAuxCopiesWait> m_exportAuxCopiesWait;
+    void pollExportAuxCopies(std::weak_ptr<ExportAuxCopiesWait> weakWait);
 
     AudioCtxId m_ctxId = 0;
     IExecOperation* m_execOperation = nullptr;
