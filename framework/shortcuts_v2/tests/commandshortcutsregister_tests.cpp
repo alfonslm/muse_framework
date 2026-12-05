@@ -1108,3 +1108,259 @@ TEST_F(Shortcuts_CommandShortcutsRegisterTests, SetCommandScopeAgainReplacesScop
     EXPECT_EQ(x->scope, "OTHER");
 }
 }
+
+// FontDaw (FD-256): a command the defaults list in two scopes is a row per scope
+class Shortcuts_TwoScopesTests : public Shortcuts_CommandShortcutsRegisterTests
+{
+public:
+    void SetUp() override
+    {
+        Shortcuts_CommandShortcutsRegisterTests::SetUp();
+
+        // the base file lists test://dur under TEST ("1") and under TEST_TAB ("Shift+1")
+        ON_CALL(*m_configuration, commandShortcutsAppDataPath(_))
+        .WillByDefault(Invoke([](const std::string& name) {
+            const std::string file = name == "shortcuts" ? "twoscopes" : name;
+            return io::path_t(std::string(SHORTCUTS_TESTDATA_DIR) + "/" + file + ".json");
+        }));
+        ON_CALL(*m_configuration, availableShortcutsPresets())
+        .WillByDefault(Return(std::vector<std::string> { "twoscopes_preset", "twoscopes_complete" }));
+        ON_CALL(*m_configuration, builtInPresetInfos())
+        .WillByDefault(Invoke([]() {
+            PresetInfo preset;
+            preset.id = "twoscopes_preset";
+            PresetInfo complete;
+            complete.id = "twoscopes_complete";
+            complete.complete = true;
+            return std::vector<PresetInfo> { preset, complete };
+        }));
+    }
+
+    static const Shortcut* findRow(const ShortcutList& list, const std::string& command, const std::string& scope)
+    {
+        for (const Shortcut& sc : list) {
+            if (sc.command == Command(command) && sc.scope == scope) {
+                return &sc;
+            }
+        }
+        return nullptr;
+    }
+
+    static size_t countRows(const ShortcutList& list, const std::string& command)
+    {
+        return std::count_if(list.begin(), list.end(), [&command](const Shortcut& sc) {
+            return sc.command == Command(command);
+        });
+    }
+
+    // the rows ("scope command") of the user file, empty if there is no file
+    std::vector<std::string> userFileRows(const std::string& name = "shortcuts") const
+    {
+        std::vector<std::string> rows;
+        ByteArray data;
+        if (!io::File::readFile(userPath(name), data)) {
+            return rows;
+        }
+        JsonArray root = JsonDocument::fromJson(data).rootArray();
+        for (size_t i = 0; i < root.size(); ++i) {
+            JsonObject scopeObj = root.at(i).toObject();
+            JsonArray arr = scopeObj.value("shortcuts").toArray();
+            for (size_t j = 0; j < arr.size(); ++j) {
+                rows.push_back(scopeObj.value("scope").toStdString() + " " + arr.at(j).toObject().value("command").toStdString());
+            }
+        }
+        return rows;
+    }
+
+    void expectDefaultDur(const char* trace = "")
+    {
+        const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+        const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+        ASSERT_NE(normal, nullptr) << trace;
+        ASSERT_NE(tab, nullptr) << trace;
+        EXPECT_EQ(normal->sequences, seqs({ "1" })) << trace;
+        EXPECT_EQ(tab->sequences, seqs({ "Shift+1" })) << trace;
+    }
+};
+
+TEST_F(Shortcuts_TwoScopesTests, DefaultsHaveARowPerScope)
+{
+    //! [GIVEN] A base file that lists test://dur in two scopes, no user file
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] Both rows are there, each with its own keys
+    EXPECT_EQ(m_register->shortcuts().size(), 3u);
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://dur"), 2u);
+    expectDefaultDur();
+}
+
+TEST_F(Shortcuts_TwoScopesTests, SavingAnUnrelatedKeyLeavesBothRowsAlone)
+{
+    //! [GIVEN] The register with default shortcuts
+    initRegister();
+
+    //! [WHEN] Only the ordinary command is changed and saved
+    ShortcutList modified = m_register->shortcuts();
+    for (Shortcut& sc : modified) {
+        if (sc.command == Command("test://e")) {
+            sc.sequences = seqs({ "Y" });
+        }
+    }
+    ASSERT_TRUE(m_register->updateShortcuts(modified));
+
+    //! [THEN] The user file holds no test://dur row
+    EXPECT_EQ(userFileRows(), std::vector<std::string> { "TEST test://e" });
+
+    //! [THEN] After a reload both test://dur rows are intact
+    m_register->reload();
+    EXPECT_EQ(m_register->shortcuts().size(), 3u);
+    expectDefaultDur();
+}
+
+TEST_F(Shortcuts_TwoScopesTests, ChangingOneScopeLeavesTheOther)
+{
+    //! [GIVEN] The register with default shortcuts
+    initRegister();
+
+    //! [WHEN] Only the TEST_TAB row is changed
+    Shortcut changed;
+    changed.command = Command("test://dur");
+    changed.scope = "TEST_TAB";
+    changed.sequences = seqs({ "Ctrl+1" });
+    ASSERT_TRUE(m_register->updateShortcuts({ changed }));
+
+    //! [THEN] The user file holds exactly that row
+    EXPECT_EQ(userFileRows(), std::vector<std::string> { "TEST_TAB test://dur" });
+
+    //! [THEN] After a reload the TEST row is as before, the TEST_TAB row has the new key
+    m_register->reload();
+    EXPECT_EQ(m_register->shortcuts().size(), 3u);
+    const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+    ASSERT_NE(normal, nullptr);
+    EXPECT_EQ(normal->sequences, seqs({ "1" }));
+    const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+    ASSERT_NE(tab, nullptr);
+    EXPECT_EQ(tab->sequences, seqs({ "Ctrl+1" }));
+}
+
+TEST_F(Shortcuts_TwoScopesTests, ChangingTheFirstScopeLeavesTheSecond)
+{
+    //! [GIVEN] The register with default shortcuts
+    initRegister();
+
+    //! [WHEN] Only the TEST row is changed
+    Shortcut changed;
+    changed.command = Command("test://dur");
+    changed.scope = "TEST";
+    changed.sequences = seqs({ "2" });
+    ASSERT_TRUE(m_register->updateShortcuts({ changed }));
+
+    //! [THEN] The user file holds exactly that row, and the TEST_TAB row survives a reload
+    EXPECT_EQ(userFileRows(), std::vector<std::string> { "TEST test://dur" });
+    m_register->reload();
+    const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+    ASSERT_NE(normal, nullptr);
+    EXPECT_EQ(normal->sequences, seqs({ "2" }));
+    const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+    ASSERT_NE(tab, nullptr);
+    EXPECT_EQ(tab->sequences, seqs({ "Shift+1" }));
+}
+
+TEST_F(Shortcuts_TwoScopesTests, UserFileInBothScopesKeepsEachScopesKeys)
+{
+    //! [GIVEN] A user file that lists test://dur in both scopes with custom keys
+    writeUserFile("shortcuts", R"([
+        { "scope": "TEST", "shortcuts": [ { "command": "test://dur", "sequences": ["7"] } ] },
+        { "scope": "TEST_TAB", "shortcuts": [ { "command": "test://dur", "sequences": ["8"] } ] } ])");
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] Each scope keeps its own keys, nothing is folded
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://dur"), 2u);
+    const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+    ASSERT_NE(normal, nullptr);
+    EXPECT_EQ(normal->sequences, seqs({ "7" }));
+    const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+    ASSERT_NE(tab, nullptr);
+    EXPECT_EQ(tab->sequences, seqs({ "8" }));
+}
+
+TEST_F(Shortcuts_TwoScopesTests, UserFileTwiceInTheSameScopeFolds)
+{
+    //! [GIVEN] A user file that lists test://dur twice in TEST
+    writeUserFile("shortcuts", R"([
+        { "scope": "TEST", "shortcuts": [ { "command": "test://dur", "sequences": ["7"] },
+                                          { "command": "test://dur", "sequences": ["9"] } ] } ])");
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] The two rows are one, with both keys, and the TEST_TAB row is still the default
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://dur"), 2u);
+    const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+    ASSERT_NE(normal, nullptr);
+    EXPECT_EQ(normal->sequences, seqs({ "7", "9" }));
+    const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+    ASSERT_NE(tab, nullptr);
+    EXPECT_EQ(tab->sequences, seqs({ "Shift+1" }));
+}
+
+TEST_F(Shortcuts_TwoScopesTests, NonCompletePresetChangesOnlyItsScope)
+{
+    //! [GIVEN] A built-in preset that lists test://dur only under TEST, with a new key
+    m_currentPresetName = "twoscopes_preset";
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] The TEST row has the preset's key, the TEST_TAB row is unchanged, both scopes are present
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://dur"), 2u);
+    const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+    ASSERT_NE(normal, nullptr);
+    EXPECT_EQ(normal->sequences, seqs({ "&" }));
+    const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+    ASSERT_NE(tab, nullptr);
+    EXPECT_EQ(tab->sequences, seqs({ "Shift+1" }));
+}
+
+TEST_F(Shortcuts_TwoScopesTests, CompletePresetFillsTheMatchingScope)
+{
+    //! [GIVEN] A complete preset that lists test://dur only under TEST_TAB
+    m_currentPresetName = "twoscopes_complete";
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] The TEST row has no keys, the TEST_TAB row has the preset's key
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://dur"), 2u);
+    const Shortcut* normal = findRow(m_register->shortcuts(), "test://dur", "TEST");
+    ASSERT_NE(normal, nullptr);
+    EXPECT_TRUE(normal->sequences.empty());
+    const Shortcut* tab = findRow(m_register->shortcuts(), "test://dur", "TEST_TAB");
+    ASSERT_NE(tab, nullptr);
+    EXPECT_EQ(tab->sequences, seqs({ "Alt+1" }));
+}
+
+TEST_F(Shortcuts_TwoScopesTests, DefaultShortcutByScope)
+{
+    //! [GIVEN] The register with default shortcuts
+    initRegister();
+
+    //! [THEN] The default row of each scope is returned
+    const Shortcut& tab = m_register->defaultShortcut(Command("test://dur"), "TEST_TAB");
+    EXPECT_EQ(tab.scope, "TEST_TAB");
+    EXPECT_EQ(tab.sequences, seqs({ "Shift+1" }));
+
+    const Shortcut& normal = m_register->defaultShortcut(Command("test://dur"), "TEST");
+    EXPECT_EQ(normal.scope, "TEST");
+    EXPECT_EQ(normal.sequences, seqs({ "1" }));
+
+    //! [THEN] A command listed once has one row, whatever scope is asked for
+    EXPECT_EQ(m_register->defaultShortcut(Command("test://e"), "OTHER").sequences, seqs({ "Ctrl+E" }));
+
+    //! [THEN] A scope the command is not listed in gives the null shortcut
+    EXPECT_FALSE(m_register->defaultShortcut(Command("test://dur"), "OTHER").command.isValid());
+}

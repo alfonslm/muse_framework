@@ -59,6 +59,7 @@ public:
     ShortcutList shortcutsForSequence(const std::string& sequence) const override;
     const Shortcut& shortcut(const rcommand::Command& command) const override;
     const Shortcut& defaultShortcut(const rcommand::Command& command) const override;
+    const Shortcut& defaultShortcut(const rcommand::Command& command, const std::string& scope) const override; // FontDaw (FD-256)
 
     Ret importFromFile(const io::path_t& filePath) override;
     Ret exportToFile(const io::path_t& filePath) const override;

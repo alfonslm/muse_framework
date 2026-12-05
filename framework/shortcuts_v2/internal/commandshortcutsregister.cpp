@@ -587,6 +587,12 @@ const Shortcut& CommandShortcutsRegister::defaultShortcut(const Command& command
     return command::findShortcut(m_defaultShortcuts, command);
 }
 
+// FontDaw (FD-256): scope not yet used
+const Shortcut& CommandShortcutsRegister::defaultShortcut(const Command& command, const std::string&) const
+{
+    return defaultShortcut(command);
+}
+
 Ret CommandShortcutsRegister::importFromFile(const io::path_t& filePath)
 {
     io::path_t userPath = userShortcutsPath();

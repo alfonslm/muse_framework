@@ -1,0 +1,15 @@
+[
+    {
+        "scope": "TEST",
+        "shortcuts": [
+            { "command": "test://dur", "sequences": ["1"] },
+            { "command": "test://e", "sequences": ["Ctrl+E"] }
+        ]
+    },
+    {
+        "scope": "TEST_TAB",
+        "shortcuts": [
+            { "command": "test://dur", "sequences": ["Shift+1"] }
+        ]
+    }
+]

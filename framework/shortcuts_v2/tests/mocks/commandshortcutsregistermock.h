@@ -41,6 +41,7 @@ public:
     MOCK_METHOD(ShortcutList, shortcutsForSequence, (const std::string&), (const, override));
     MOCK_METHOD(const Shortcut&, shortcut, (const rcommand::Command&), (const, override));
     MOCK_METHOD(const Shortcut&, defaultShortcut, (const rcommand::Command&), (const, override));
+    MOCK_METHOD(const Shortcut&, defaultShortcut, (const rcommand::Command&, const std::string&), (const, override)); // FontDaw (FD-256)
 
     MOCK_METHOD(Ret, importFromFile, (const io::path_t&), (override));
     MOCK_METHOD(Ret, exportToFile, (const io::path_t&), (const, override));

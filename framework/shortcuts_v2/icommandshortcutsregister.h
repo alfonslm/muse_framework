@@ -52,6 +52,8 @@ public:
     virtual ShortcutList shortcutsForSequence(const std::string& sequence) const = 0;
     virtual const Shortcut& shortcut(const rcommand::Command& command) const = 0;
     virtual const Shortcut& defaultShortcut(const rcommand::Command& command) const = 0;
+    //! FontDaw (FD-256): the default row of a command in that scope; for a command listed once, its only row
+    virtual const Shortcut& defaultShortcut(const rcommand::Command& command, const std::string& scope) const = 0;
 
     virtual Ret importFromFile(const io::path_t& filePath) = 0;
     virtual Ret exportToFile(const io::path_t& filePath) const = 0;
