@@ -271,4 +271,27 @@ TEST_F(Audio_PlaybackTests, TrackRemoved_RemovesTrackStreams)
     m_playback->deinit();
     ::testing::Mock::VerifyAndClearExpectations(m_rpcChannel.get());
 }
+
+//! FontDaw: FD-172. The ContextInit request is sent under the global context, so the destructor's
+//! cancelAllRequests(ctxId()) leaves its response pending; an answer that arrives after the
+//! Playback is destroyed (at exit, when the context's IoC is reset before the audio module's
+//! deinit processes the queue) must not use the freed object. Under AddressSanitizer this was a
+//! heap-use-after-free in the response handler.
+TEST_F(Audio_PlaybackTests, ContextInitResponse_AfterDestruction_IsIgnored)
+{
+    // [GIVEN] The ContextInit request is sent and not answered yet
+    m_playback->init();
+    async::processMessages();
+    ASSERT_EQ(requestCount(MsgCode::ContextInit), 1);
+
+    // [WHEN] The playback is destroyed
+    m_playback.reset();
+
+    // [THEN] Its response is still pending: it is not cancelled by the context
+    ASSERT_EQ(requestCount(MsgCode::ContextInit), 1);
+
+    // [WHEN] The engine answers afterwards
+    // [THEN] The answer is dropped without touching the destroyed playback
+    respond(MsgCode::ContextInit, RpcPacker::pack(make_ok()));
+}
 }

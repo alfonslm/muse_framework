@@ -155,8 +155,14 @@ async::Promise<Ret> Playback::init()
         auto initContext = [this, resolve]() {
             //! NOTE The message context here is global, and the context ID is the data in the message
             Msg msg = rpc::make_request(rpc::GLOBAL_CTX_ID, MsgCode::ContextInit, RpcPacker::pack(ctxId()));
-            channel()->send(msg, [this, resolve](const Msg& res) {
+            //! FontDaw: the destructor does not cancel this request (global context), so check
+            //! that this Playback still exists when the answer comes (FD-172)
+            std::weak_ptr<bool> alive = m_lifetimeToken;
+            channel()->send(msg, [this, alive, resolve](const Msg& res) {
                 ONLY_AUDIO_MAIN_THREAD;
+                if (alive.expired()) {
+                    return;
+                }
                 Ret ret;
                 IF_ASSERT_FAILED(RpcPacker::unpack(res.data, ret)) {
                     ret = audio::make_ret(Err::InvalidRpcData);
