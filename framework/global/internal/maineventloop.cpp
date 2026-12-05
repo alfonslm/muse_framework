@@ -5,7 +5,7 @@
  * MuseScore Studio
  * Music Composition & Notation
  *
- * Copyright (C) 2021 MuseScore Limited and others
+ * Copyright (C) 2026 MuseScore Limited and others
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 3 as
@@ -19,19 +19,37 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-#include "shortcutsapi.h"
 
-#include "log.h"
+#include "maineventloop.h"
 
-using namespace muse::api;
+using namespace muse;
 
-ShortcutsApi::ShortcutsApi(api::IApiEngine* e)
-    : api::ApiObject(e)
+// heuristic value
+static const int ONE_EVENT_LOOP_INTERVAL_MS = 16;
+
+MainEventLoop::MainEventLoop()
 {
+    m_timer.setInterval(ONE_EVENT_LOOP_INTERVAL_MS);
+    m_timer.setSingleShot(true);
+    QObject::connect(&m_timer, &QTimer::timeout, [this]() {
+        if (m_callback) {
+            m_callback();
+        }
+        m_timer.start();
+    });
 }
 
-void ShortcutsApi::activate(const QString& sequence)
+void MainEventLoop::setCallback(std::function<void()> callback)
 {
-    TRACEFUNC;
-    shortcutsController()->activate(sequence.toStdString());
+    m_callback = callback;
+}
+
+void MainEventLoop::start()
+{
+    m_timer.start();
+}
+
+void MainEventLoop::stop()
+{
+    m_timer.stop();
 }

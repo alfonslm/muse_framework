@@ -22,12 +22,12 @@
 #pragma once
 
 #include <atomic>
+#include <chrono>
 
 #include "iaudiocontext.h"
 #include "nodes/audionode.h"
 
 #include "global/async/asyncable.h"
-#include "global/timer.h"
 
 #include "modularity/ioc.h"
 #include "iaudiofactory.h"
@@ -238,7 +238,16 @@ private:
     };
     std::vector<std::vector<TrackChainPtr> > m_exportAuxChannels; // [worker][aux index], null = not needed
     std::vector<ExportAuxCopy> m_exportAuxCopies;
-    std::shared_ptr<Timer> m_exportAuxCopiesTimer;
+    //! NOTE The wait of prepareExportAuxCopies() for the copies to load: polled on the engine thread's
+    //! own event loop (upstream's Timer runs on the main thread only since muse_framework 7466609bd)
+    struct ExportAuxCopiesWait {
+        std::function<bool()> allReady;
+        std::function<void(const Ret&)> completed;
+        std::chrono::steady_clock::time_point start;
+        bool active = true;
+    };
+    std::shared_ptr<ExportAuxCopiesWait> m_exportAuxCopiesWait;
+    void pollExportAuxCopies(std::weak_ptr<ExportAuxCopiesWait> weakWait);
 
     AudioCtxId m_ctxId = 0;
     IExecOperation* m_execOperation = nullptr;
@@ -261,7 +270,14 @@ private:
 
     // -----
     void onShouldProcessDuringSilenceChanged(const TrackId trackId, bool shouldProcess);
-    TrackId m_prevActiveTrackId = INVALID_TRACK_ID;
+    void onOffStreamReceived(const TrackId trackId);
+    void updateTracksToProcessWhenIdle();
+
+    //! NOTE The tracks that received off-stream events together (e.g. all the notes of a chord across the instruments),
+    //! and the ones that received them just before (which may still be ringing out)
+    std::unordered_set<TrackId> m_offStreamTracks;
+    std::unordered_set<TrackId> m_prevOffStreamTracks;
+    std::chrono::steady_clock::time_point m_lastOffStreamTime;
     std::unordered_set<TrackId> m_tracksToProcessWhenIdle;
     // -----
 

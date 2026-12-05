@@ -21,6 +21,8 @@
  */
 #include "playback.h"
 
+#include "global/io/ioretcodes.h"
+
 #include "audio/common/rpc/rpcpacker.h"
 #include "audio/common/audiosanitizer.h"
 #include "audio/common/audioerrors.h"
@@ -121,6 +123,32 @@ async::Promise<Ret> Playback::init()
         }
     });
 
+    channel()->onNotification(ctxId(), MsgCode::SaveSoundTrackData, [this](const Msg& msg) {
+        ONLY_AUDIO_MAIN_THREAD;
+        CallId requestId = 0;
+        ByteArray bytes;
+        IF_ASSERT_FAILED(RpcPacker::unpack(msg.data, requestId, bytes)) {
+            return;
+        }
+
+        auto it = m_savingSoundTracks.find(requestId);
+        if (it == m_savingSoundTracks.end()) {
+            return;
+        }
+
+        SavingSoundTrack& saving = it->second;
+        //! FontDaw: no device after abortSavingAllSoundTracks(): the app may have closed it already
+        if (!saving.dstDevice || !saving.writeRet) {
+            // The file is already broken (or cancelled), the saving is rejected in the end
+            return;
+        }
+
+        if (saving.dstDevice->write(bytes) != bytes.size()) {
+            LOGE() << "failed write the sound track data";
+            saving.writeRet = io::make_ret(io::Err::FSWriteError);
+        }
+    });
+
     return async::make_promise<Ret>([this](auto resolve, auto /*reject*/) {
         ONLY_AUDIO_MAIN_THREAD;
 
@@ -163,6 +191,7 @@ void Playback::deinit()
 {
     ONLY_AUDIO_MAIN_THREAD;
 
+    channel()->onNotification(ctxId(), MsgCode::SaveSoundTrackData, nullptr);
     channel()->onNotification(ctxId(), MsgCode::TrackAdded, nullptr);
     channel()->onNotification(ctxId(), MsgCode::TrackRemoved, nullptr);
     channel()->onNotification(ctxId(), MsgCode::SourceParamsChanged, nullptr);
@@ -747,9 +776,21 @@ async::Promise<SoundTrackResult> Playback::saveSoundTrack(const SoundTrackFormat
     ONLY_AUDIO_MAIN_THREAD;
     return async::make_promise<SoundTrackResult>([this, format, &dstDevice](auto resolve, auto reject) {
         ONLY_AUDIO_MAIN_THREAD;
-        Msg msg = rpc::make_request(ctxId(), MsgCode::SaveSoundTrack, RpcPacker::pack(format, reinterpret_cast<uintptr_t>(&dstDevice)));
-        channel()->send(msg, [resolve, reject](const Msg& res) {
+        Msg msg = rpc::make_request(ctxId(), MsgCode::SaveSoundTrack, RpcPacker::pack(format));
+
+        //! NOTE The engine sends the encoded bytes by chunks (SaveSoundTrackData) before the response
+        const CallId requestId = msg.callId;
+        m_savingSoundTracks[requestId] = { &dstDevice, muse::make_ok() };
+
+        channel()->send(msg, [this, resolve, reject, requestId](const Msg& res) {
             ONLY_AUDIO_MAIN_THREAD;
+            Ret writeRet = muse::make_ok();
+            auto it = m_savingSoundTracks.find(requestId);
+            if (it != m_savingSoundTracks.end()) {
+                writeRet = it->second.writeRet;
+                m_savingSoundTracks.erase(it);
+            }
+
             //! FontDaw: the reply is a RetVal<SoundTrackResult>, also when it is an error
             RetVal<SoundTrackResult> ret;
             IF_ASSERT_FAILED(RpcPacker::unpack(res.data, ret)) {
@@ -757,10 +798,13 @@ async::Promise<SoundTrackResult> Playback::saveSoundTrack(const SoundTrackFormat
                 return;
             }
 
-            if (ret.ret) {
-                (void)resolve(ret.val);
-            } else {
+            if (!ret.ret) {
                 doReject(MsgCode::SaveSoundTrack, reject, ret.ret);
+            } else if (!writeRet) {
+                //! NOTE The engine encoded everything, but not all of it reached the destination
+                doReject(MsgCode::SaveSoundTrack, reject, writeRet);
+            } else {
+                (void)resolve(ret.val);
             }
         });
         return Promise<SoundTrackResult>::dummy_result();
@@ -785,7 +829,8 @@ async::Promise<SoundTrackResult> Playback::saveSoundTracks(const SoundTrackForma
         for (const SoundTrackTarget& target : targets) {
             trackIds.insert(trackIds.end(), target.trackIds.cbegin(), target.trackIds.cend());
             trackCounts.push_back(target.trackIds.size());
-            // The engine writes to the device directly; only its address is sent, like in saveSoundTrack()
+            //! FontDaw: the engine writes to the device directly, so only its address is sent (unlike
+            //! saveSoundTrack(), which receives the bytes by chunks since upstream's chunked transfer)
             dstDevicePtrs.push_back(reinterpret_cast<uint64_t>(target.dstDevice));
         }
 
@@ -813,6 +858,14 @@ async::Promise<SoundTrackResult> Playback::saveSoundTracks(const SoundTrackForma
 void Playback::abortSavingAllSoundTracks()
 {
     ONLY_AUDIO_MAIN_THREAD;
+
+    //! FontDaw: the engine may still send a last chunk after the abort, when the app has closed and released
+    //! the device; forget the devices, so it is not written, and let the saving end as cancelled
+    for (auto& saving : m_savingSoundTracks) {
+        saving.second.dstDevice = nullptr;
+        saving.second.writeRet = muse::make_ret(Ret::Code::Cancel);
+    }
+
     Msg msg = rpc::make_request(ctxId(), MsgCode::AbortSavingAllSoundTracks);
     channel()->send(msg);
 }
