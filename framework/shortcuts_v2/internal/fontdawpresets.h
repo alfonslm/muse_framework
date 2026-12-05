@@ -74,7 +74,11 @@ Ret writeUserPreset(const io::path_t& path, const UserPresetFile& file);
 //! number added if taken.
 std::string makeUserPresetId(const std::string& title, const std::vector<std::string>& takenIds);
 
-//! A title as stored: trimmed; empty if it is empty or longer than USER_PRESET_TITLE_MAX.
+//! A title as stored: trimmed; empty if it is empty, longer than USER_PRESET_TITLE_MAX, or contains a
+//! control character, '<' or '>' (FD-266: Preferences shows a title in a label that renders HTML as
+//! rich text, so a tag would show as a link or markup; titles are refused, not escaped, because an
+//! escaped '&' would show as "&amp;"). readUserPreset() applies it too, so a hand-made file with such
+//! a title is rejected like any other malformed file.
 std::string validTitle(const std::string& title);
 
 // Helpers for the register's one-line hooks (step 5)
@@ -131,6 +135,9 @@ void applyRenames(ShortcutList& shortcuts, const std::map<std::string, std::stri
 //! CommandInfo has availability All, so "registered" is tested by the command itself). User files
 //! keep such entries (an extension may register later, and updateShortcuts() rewrites the file
 //! from memory); the list model hides them.
+//! command://none (rcommand::NONE_COMMAND) is kept without a warning: it says "this key does nothing",
+//! and mergeShortcuts() treats it specially (it does not take part in the clash rule), so a complete
+//! layout (FontDaw A3) may need it to clear a base key.
 void dropUnregistered(ShortcutList& shortcuts, const rcommand::ICommandsRegister& commands);
 
 //! Whether \p command is non-empty and known to the commands register (its CommandInfo names it).
