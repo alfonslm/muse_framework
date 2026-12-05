@@ -31,7 +31,7 @@
 
 #include "log.h"
 
-// FontDaw (shortcut work order v2, A2): docs/fontdaw/design/shortcuts/09-layouts-framework.md (FontDawDev);
+// FontDaw (shortcut work order v2, A2): docs/fontdaw/design/shortcuts/09-layouts-framework.md;
 // tests in tests/fontdawpresets_tests.cpp and tests/commandshortcutsregister_tests.cpp.
 
 using namespace muse;
