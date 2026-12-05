@@ -130,6 +130,7 @@ enum class MsgCode {
     SaveSoundTracks,
     AbortSavingAllSoundTracks,
     GetSaveSoundTrackProgress,
+    SaveSoundTrackData,
 
     // SoundFont
     LoadSoundFonts,
@@ -234,6 +235,7 @@ inline std::string to_string(MsgCode m)
     case MsgCode::SaveSoundTrack: return "SaveSoundTrack";
     case MsgCode::SaveSoundTracks: return "SaveSoundTracks";
     case MsgCode::AbortSavingAllSoundTracks: return "AbortSavingAllSoundTracks";
+    case MsgCode::SaveSoundTrackData: return "SaveSoundTrackData";
     case MsgCode::GetSaveSoundTrackProgress: return "GetSaveSoundTrackProgress";
 
     // SoundFont

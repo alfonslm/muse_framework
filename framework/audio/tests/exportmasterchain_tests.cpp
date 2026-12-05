@@ -94,6 +94,34 @@ private:
     async::Channel<AudioFxParams> m_paramsChanged;
 };
 
+//! Whether the export copies of SlowLoadingFx are loaded (a VST copy loads on the main thread, later)
+bool s_slowCopiesReady = true;
+
+//! An aux effect whose export copy is not ready until the test says so; it does nothing to the audio
+class SlowLoadingFx : public IFxProcessor
+{
+public:
+    SlowLoadingFx(const AudioFxParams& params, bool isExportCopy)
+        : m_params(params), m_isExportCopy(isExportCopy) {}
+
+    AudioFxType type() const override { return AudioFxType::MuseFx; }
+    std::string name() const override { return "SlowLoadingFx"; }
+    const AudioFxParams& params() const override { return m_params; }
+    async::Channel<AudioFxParams> paramsChanged() const override { return m_paramsChanged; }
+    void setOutputSpec(const OutputSpec&) override {}
+    bool active() const override { return m_params.active; }
+    void setActive(bool active) override { m_params.active = active; }
+    void setMode(const ProcessMode) override {}
+    bool shouldProcessDuringSilence() const override { return false; }
+    bool isReady() const override { return !m_isExportCopy || s_slowCopiesReady; }
+    void process(float*, samples_t, samples_t) override {}
+
+private:
+    AudioFxParams m_params;
+    async::Channel<AudioFxParams> m_paramsChanged;
+    bool m_isExportCopy = false;
+};
+
 //! Only what AudioContext needs for clip tracks and effects; the master's effect is HalfGainFx
 class FakeAudioFactory : public IAudioFactory
 {
@@ -128,8 +156,10 @@ public:
     FxChainPtr makeTrackFxChain(const TrackId trackId, const AudioFxChain& fxChain) const override
     {
         std::vector<IFxProcessorPtr> fxList;
-        if (trackId == MASTER_TRACK_ID) {
-            for (const auto& fx : fxChain) {
+        for (const auto& fx : fxChain) {
+            if (fx.second.resourceMeta.id == "SlowLoadingFx") {
+                fxList.push_back(std::make_shared<SlowLoadingFx>(fx.second, false));
+            } else if (trackId == MASTER_TRACK_ID) {
                 fxList.push_back(std::make_shared<HalfGainFx>(fx.second));
             }
         }
@@ -142,7 +172,21 @@ public:
 
     FxChainPtr makeFxChainCopy(const TrackId copyId, const AudioFxChain& fxChain) const override
     {
-        return makeTrackFxChain(copyId, fxChain);
+        //! NOTE The copies of SlowLoadingFx's chain (an aux's, in the multi-file export) load late
+        std::vector<IFxProcessorPtr> fxList;
+        for (const auto& fx : fxChain) {
+            if (fx.second.resourceMeta.id == "SlowLoadingFx") {
+                fxList.push_back(std::make_shared<SlowLoadingFx>(fx.second, true));
+            }
+        }
+        if (fxList.empty()) {
+            return makeTrackFxChain(copyId, fxChain);
+        }
+
+        FxChainPtr chain = std::make_shared<FxChain>();
+        chain->setFxList(fxList);
+        chain->setFxChainSpec(fxChain);
+        return chain;
     }
 
     void releaseFxChainCopy(const TrackId, const AudioFxChain&) const override {}
@@ -254,6 +298,8 @@ protected:
         modularity::globalIoc()->registerExport<rpc::IRpcChannel>("utests", m_rpcChannel);
         modularity::globalIoc()->registerExport<IAudioFactory>("utests", std::make_shared<FakeAudioFactory>());
         modularity::globalIoc()->registerExport<IAudioEngineConfiguration>("utests", std::make_shared<FakeEngineConfiguration>());
+
+        s_slowCopiesReady = true;
 
         //! NOTE The engine runs every command it receives as an operation; the test's calls are such commands
         AudioSanitizer::setOperationType(OperationType::QuickOperation);
@@ -405,4 +451,106 @@ TEST_F(Audio_ExportMasterChainTests, MasteringClampIsNotInTheExport)
     EXPECT_NEAR(multi.level, SOURCE_LEVEL * dbToGain(12.f), 1e-3f);
     EXPECT_GT(single.reported, 1.f);
     EXPECT_GT(multi.reported, 1.f);
+}
+
+//! FontDaw: the multi-file export waits on the engine thread until the copies of the aux effects are
+//! loaded (AudioContext::prepareExportAuxCopies, polled with async::Async::call since upstream's Timer
+//! runs on the main thread only). Not covered here: the 60 s timeout, which is not injectable.
+class Audio_ExportAuxCopiesWaitTests : public Audio_ExportMasterChainTests
+{
+protected:
+    //! An aux with SlowLoadingFx, and the track sending to it
+    void addSlowAux()
+    {
+        AudioFxParams fx;
+        fx.resourceMeta.id = "SlowLoadingFx";
+        fx.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
+        fx.chainOrder = 0;
+        fx.active = true;
+
+        TrackParams params;
+        params.fxChain = { { 0, fx } };
+        auto added = m_context->addAuxTrack("aux", params);
+        ASSERT_TRUE(added.ret) << added.ret.toString();
+
+        AuxSendParams send;
+        send.active = true;
+        send.signalAmount = 0.5f;
+        m_context->setAuxSendsParams(m_trackId, { send });
+    }
+
+    void startMultiFileExport()
+    {
+        ASSERT_TRUE(m_file.open(io::IODevice::ReadWrite));
+
+        SoundTrackTarget target;
+        target.trackIds = { m_trackId };
+        target.dstDevice = &m_file;
+
+        m_result.ret = make_ret(Ret::Code::UnknownError);
+        m_context->saveSoundTracks({ target }, floatWav(), SoundTracksExportOptions {})
+        .onResolve(nullptr, [this](const RetVal<SoundTrackResult>& r) {
+            m_result = r;
+            m_done = true;
+        });
+    }
+
+    //! Runs this thread's queued calls `times` times (each run of the poll queues the next one)
+    void process(int times)
+    {
+        for (int i = 0; i < times && !m_done; ++i) {
+            async::processMessages();
+        }
+    }
+
+    io::Buffer m_file;
+    RetVal<SoundTrackResult> m_result;
+    bool m_done = false;
+};
+
+TEST_F(Audio_ExportAuxCopiesWaitTests, WaitsUntilTheCopiesAreLoaded)
+{
+    addSlowAux();
+    s_slowCopiesReady = false;
+
+    startMultiFileExport();
+    process(20);
+    EXPECT_FALSE(m_done) << "the export started before the aux copies were loaded: " << m_result.ret.toString();
+
+    s_slowCopiesReady = true;
+    process(20);
+    ASSERT_TRUE(m_done);
+    EXPECT_TRUE(m_result.ret) << m_result.ret.toString();
+    EXPECT_GT(m_file.data().size(), 0u);
+}
+
+TEST_F(Audio_ExportAuxCopiesWaitTests, CancelWhileWaiting)
+{
+    addSlowAux();
+    s_slowCopiesReady = false;
+
+    startMultiFileExport();
+    process(5);
+    ASSERT_FALSE(m_done);
+
+    m_context->abortSavingAllSoundTracks();
+    process(5);
+    ASSERT_TRUE(m_done);
+    EXPECT_EQ(m_result.ret.code(), static_cast<int>(Ret::Code::Cancel));
+
+    //! The wait stopped: later runs complete nothing again
+    s_slowCopiesReady = true;
+    m_done = false;
+    process(5);
+    EXPECT_FALSE(m_done);
+}
+
+TEST_F(Audio_ExportAuxCopiesWaitTests, ReadyAtOnceNeedsNoWait)
+{
+    addSlowAux();
+
+    startMultiFileExport();
+    process(2);
+    ASSERT_TRUE(m_done);
+    EXPECT_TRUE(m_result.ret) << m_result.ret.toString();
 }

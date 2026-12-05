@@ -5,7 +5,7 @@
  * MuseScore Studio
  * Music Composition & Notation
  *
- * Copyright (C) 2021 MuseScore Limited and others
+ * Copyright (C) 2026 MuseScore Limited and others
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU General Public License version 3 as
@@ -19,34 +19,27 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
-#pragma once
-
-#include "muse_framework_config.h"
-
-#ifdef MUSE_MODULE_SHORTCUTS_V2
-#include "../shortcuts_v2/ishortcutsconfiguration.h"
-#else
 
 #pragma once
 
-#include "modularity/imoduleinterface.h"
-#include "io/path.h"
-#include "types/retval.h"
+#include <QTimer>
+#include <functional>
 
-namespace muse::shortcuts {
-class IShortcutsConfiguration : MODULE_GLOBAL_INTERFACE
+namespace muse {
+//! NOTE Simulating the main event loop
+// Implementation for a Qt application based on QTimer
+class MainEventLoop
 {
-    INTERFACE_ID(IShortcutsConfiguration)
-
 public:
-    virtual ~IShortcutsConfiguration() = default;
+    MainEventLoop();
 
-    virtual QString currentKeyboardLayout() const = 0;
-    virtual void setCurrentKeyboardLayout(const QString& layout) = 0;
+    void start();
+    void stop();
 
-    virtual io::path_t shortcutsUserAppDataPath() const = 0;
-    virtual io::path_t shortcutsAppDataPath() const = 0;
+    void setCallback(std::function<void()> callback);
+
+private:
+    std::function<void()> m_callback;
+    QTimer m_timer;
 };
 }
-
-#endif // MUSE_MODULE_SHORTCUTS_V2

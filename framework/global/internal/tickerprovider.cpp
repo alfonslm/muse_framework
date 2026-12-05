@@ -20,14 +20,9 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-#include <QTimer>
-
 #include "tickerprovider.h"
 
 using namespace muse;
-
-// heuristic value
-static const int ONE_TICK_INTERVAL_MS = 16;
 
 static uint32_t newTaskId()
 {
@@ -36,33 +31,16 @@ static uint32_t newTaskId()
     return lastId;
 }
 
-void TickerProvider::start()
+uint32_t TickerProvider::addTask(const Task& task)
 {
-    m_ticks = 0;
-    m_timer = std::make_shared<QTimer>();
-    m_timer->setInterval(ONE_TICK_INTERVAL_MS);
-    m_timer->setSingleShot(true);
-    QObject::connect(m_timer.get(), &QTimer::timeout, [this]() {
-        process();
-    });
-    m_timer->start();
+    uint32_t taskId = newTaskId();
+    m_pendingToAdd.insert({ taskId, task });
+    return taskId;
 }
 
-void TickerProvider::stop()
+void TickerProvider::removeTask(const uint32_t& taskId)
 {
-    if (m_timer) {
-        m_timer->stop();
-        m_timer = nullptr;
-    }
-}
-
-void TickerProvider::forceSchedule()
-{
-    if (!m_timer) {
-        start();
-    } else if (!m_timer->isActive()) {
-        m_timer->start();
-    }
+    m_pendingToRemove.push_back(taskId);
 }
 
 void TickerProvider::addPending()
@@ -84,6 +62,11 @@ void TickerProvider::removePending()
     m_pendingToRemove.clear();
 }
 
+bool TickerProvider::isPendingToRemove(uint32_t taskId) const
+{
+    return std::find(m_pendingToRemove.begin(), m_pendingToRemove.end(), taskId) != m_pendingToRemove.end();
+}
+
 void TickerProvider::process()
 {
     addPending();
@@ -91,6 +74,12 @@ void TickerProvider::process()
     removePending();
 
     for (auto& p : m_tasks) {
+        //! NOTE A task can be removed by the call of another task during this pass,
+        //! for example, when one timer deletes another one
+        if (isPendingToRemove(p.first)) {
+            continue;
+        }
+
         Task& task = p.second;
         if (task.interval == 0 || m_ticks % task.interval == 0) {
             task.call();
@@ -104,19 +93,4 @@ void TickerProvider::process()
     removePending();
 
     ++m_ticks;
-
-    // next iteration
-    m_timer->start();
-}
-
-uint32_t TickerProvider::addTask(const Task& task)
-{
-    uint32_t taskId = newTaskId();
-    m_pendingToAdd.insert({ taskId, task });
-    return taskId;
-}
-
-void TickerProvider::removeTask(const uint32_t& taskId)
-{
-    m_pendingToRemove.push_back(taskId);
 }

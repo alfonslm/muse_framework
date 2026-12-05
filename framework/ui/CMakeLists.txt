@@ -110,8 +110,6 @@ if (MUSE_MODULE_ACTIONS_SUPPORT)
         uiaction.h
         internal/uiactionsregister.cpp
         internal/uiactionsregister.h
-        internal/navigationuiactions.cpp
-        internal/navigationuiactions.h
     )
 endif()
 
