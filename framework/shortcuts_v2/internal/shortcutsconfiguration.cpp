@@ -85,14 +85,7 @@ std::string ShortcutsConfiguration::defaultShortcutsName() const
 
 std::vector<std::string> ShortcutsConfiguration::availableShortcutsPresets() const
 {
-    std::vector<std::string> result;
-
-    ValList presets = m_config.value("command_shortcuts_presets").toList();
-    for (const Val& preset : presets) {
-        result.push_back(preset.toString());
-    }
-
-    return result;
+    return fontdaw::builtInIds(*this); // FontDaw (A2): entries may be objects {"id", "title", ...}
 }
 
 std::string ShortcutsConfiguration::currentShortcutsPresetName() const

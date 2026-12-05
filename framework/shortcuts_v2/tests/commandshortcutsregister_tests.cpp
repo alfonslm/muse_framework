@@ -537,6 +537,27 @@ TEST_F(Shortcuts_CommandShortcutsRegisterTests, BuiltinPresetsCannotBeDeleted)
     EXPECT_TRUE(io::File::exists(userPath("shortcuts_azerty")));
 }
 
+// The real configuration returns builtInIds(); the configuration itself reads a fixed resource and has no unit test
+TEST_F(Shortcuts_CommandShortcutsRegisterTests, BuiltInPresetWithObjectEntry_KeepsIdAndCannotBeDeleted)
+{
+    //! [GIVEN] A built-in preset given as an object {id, title} next to a plain name
+    PresetInfo ms47;
+    ms47.id = "shortcuts_musescore47";
+    ms47.title = TranslatableString::untranslatable(u"MuseScore 4.7");
+    PresetInfo azerty;
+    azerty.id = "shortcuts_azerty";
+    ON_CALL(*m_configuration, builtInPresetInfos()).WillByDefault(Return(std::vector<PresetInfo> { ms47, azerty }));
+    ON_CALL(*m_configuration, availableShortcutsPresets())
+    .WillByDefault(Invoke([this]() {
+        return fontdaw::builtInIds(*m_configuration);
+    }));
+    initRegister();
+
+    //! [THEN] Both are listed and the object entry cannot be deleted
+    EXPECT_EQ(m_register->availablePresets(), (std::vector<std::string> { "shortcuts_musescore47", "shortcuts_azerty" }));
+    EXPECT_FALSE(m_register->canDeletePreset("shortcuts_musescore47"));
+}
+
 TEST_F(Shortcuts_CommandShortcutsRegisterTests, DeletePresetRemovesUserFileAndFallsBackToDefault)
 {
     //! [GIVEN] A custom preset (user file without a builtin twin) is selected
