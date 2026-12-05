@@ -21,6 +21,7 @@
 #pragma once
 
 #include <map>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -90,8 +91,15 @@ Ret writeUserPresetShortcuts(const io::path_t& path, const ShortcutList& shortcu
 //! The user presets in userPresetsDirPath() that read correctly, sorted by title.
 std::vector<PresetInfo> listUserPresets(const IShortcutsConfiguration& config);
 
+//! FontDaw (FD-256): the commands that `list` holds more than once (in different scopes). Such a
+//! command is identified by (command, scope), any other by command alone.
+std::set<rcommand::Command> multiScopeCommands(const ShortcutList& list);
+
 //! Complete built-in presets (architecture check of #246, M1): keep rows, scopes and auto-repeat of
 //! `defaults` (base + platform), drop all their sequences, then apply `preset`.
+//! FontDaw (FD-256): a command `defaults` list once is matched by command alone; one they list
+//! more than once (in different scopes) is matched by (command, scope), and an entry whose scope
+//! matches none of its rows is appended as the preset writes it.
 void applyCompletePreset(ShortcutList& defaults, const ShortcutList& preset);
 
 //! Whether \p presetId is a built-in preset marked "complete" in \p builtIns.
@@ -101,11 +109,14 @@ bool isCompletePreset(const std::string& presetId, const std::vector<PresetInfo>
 //! move each base command the preset lists under another (non-empty) scope into that scope. The
 //! merge then keeps it there, and its same-scope clash rule works on the new scope, whatever the
 //! order of entries in either file.
+//! FontDaw (FD-256): only a command the base lists once is moved; one listed in more than one scope
+//! (upstream's set-duration) stays in its scopes, as the rows are per scope.
 void movePresetScopes(ShortcutList& base, const ShortcutList& preset);
 
 //! Renames (change: in memory, on read): old command URI -> new, from the app's cfg
 //! ("command_renames"). Applied to every user list as it is read; files are rewritten only by a
-//! later save.
+//! later save. If the list already holds a row for the new command, the old entry is dropped
+//! instead of renamed (FD-256): the list's own entry for the new command wins.
 void applyRenames(ShortcutList& shortcuts, const std::map<std::string, std::string>& renames);
 
 //! Built-in files only (change 1): drop entries whose command is not registered or empty (the null

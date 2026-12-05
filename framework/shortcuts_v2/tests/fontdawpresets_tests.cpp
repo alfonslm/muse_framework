@@ -188,6 +188,59 @@ TEST(Shortcuts_FontDawPresetsTests, ApplyRenames)
     EXPECT_EQ(list.at(1).command, rcommand::Command("test://kept"));
 }
 
+// FontDaw (FD-256): a renamed command that the list already has under its new name is dropped
+TEST(Shortcuts_FontDawPresetsTests, ApplyRenames_NewEntryWinsOverTheOldOne)
+{
+    ShortcutList list;
+    Shortcut oldSc;
+    oldSc.command = rcommand::Command("test://old");
+    oldSc.sequences = { "A" };
+    Shortcut newSc;
+    newSc.command = rcommand::Command("test://new");
+    newSc.sequences = { "B" };
+    list = { oldSc, newSc };
+
+    fontdaw::applyRenames(list, { { "test://old", "test://new" } });
+
+    ASSERT_EQ(list.size(), 1u);
+    EXPECT_EQ(list.at(0).command, rcommand::Command("test://new"));
+    EXPECT_EQ(list.at(0).sequences, std::vector<std::string> { "B" });
+}
+
+TEST(Shortcuts_FontDawPresetsTests, ApplyRenames_OnlyTheOldEntryIsRenamed)
+{
+    ShortcutList list;
+    Shortcut oldSc;
+    oldSc.command = rcommand::Command("test://old");
+    oldSc.sequences = { "A" };
+    list = { oldSc };
+
+    fontdaw::applyRenames(list, { { "test://old", "test://new" } });
+
+    ASSERT_EQ(list.size(), 1u);
+    EXPECT_EQ(list.at(0).command, rcommand::Command("test://new"));
+    EXPECT_EQ(list.at(0).sequences, std::vector<std::string> { "A" });
+}
+
+// FontDaw (FD-256): a command the base lists in two scopes is not moved to a preset entry's scope
+TEST(Shortcuts_FontDawPresetsTests, MovePresetScopes_LeavesAMultiScopeCommand)
+{
+    auto row = [](const char* command, const char* scope) {
+        Shortcut sc;
+        sc.command = rcommand::Command(command);
+        sc.scope = scope;
+        return sc;
+    };
+    ShortcutList base = { row("test://dur", "TEST"), row("test://dur", "TEST_TAB"), row("test://e", "TEST") };
+    ShortcutList preset = { row("test://dur", "OTHER"), row("test://e", "OTHER") };
+
+    fontdaw::movePresetScopes(base, preset);
+
+    EXPECT_EQ(base.at(0).scope, "TEST");
+    EXPECT_EQ(base.at(1).scope, "TEST_TAB");
+    EXPECT_EQ(base.at(2).scope, "OTHER"); // a command listed once still moves
+}
+
 // Fable check of the series: a malformed user preset file is rejected (and kept), never read with
 // the wrong types
 TEST(Shortcuts_FontDawPresetsTests, ReadUserPreset_RejectsMalformedFiles)

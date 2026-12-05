@@ -132,6 +132,6 @@ private:
     QList<Item> m_items;
     QItemSelection m_selection;
     bool m_hasUnsavedChanges = false;
-    std::map<rcommand::Command, Shortcut> m_modifiedShortcuts;
+    std::map<std::pair<rcommand::Command, std::string>, Shortcut> m_modifiedShortcuts; // FontDaw (FD-256): by (command, scope)
 };
 }

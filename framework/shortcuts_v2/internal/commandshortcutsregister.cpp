@@ -57,6 +57,18 @@ static const Shortcut& findShortcut(const ShortcutList& shortcuts, const Command
 }
 }
 
+// FontDaw (FD-256): which row of a command is meant.
+//! Upstream lists a few commands more than once, in different scopes (set-duration under NOTATION
+//! with the number keys and under NOTATION_TAB with other keys). A command the defaults list once
+//! is matched by command alone and takes the default's scope, as before. A command the defaults
+//! list more than once is identified by (command, scope): each scope is its own row, matched,
+//! diffed, updated and reset on its own. A row of such a command whose scope matches none of the
+//! default rows is kept as is, not merged into another scope.
+static bool isSameRow(const Shortcut& a, const Shortcut& b, const std::set<Command>& multi)
+{
+    return a.command == b.command && (!multi.count(a.command) || a.scope == b.scope);
+}
+
 void CommandShortcutsRegister::init()
 {
     multiwindowsProvider()->resourceChanged().onReceive(this, [this](const std::string& resourceName) {
@@ -215,10 +227,11 @@ void CommandShortcutsRegister::applyShortcutsDiff(const std::string& shortcutsNa
 ShortcutList CommandShortcutsRegister::makeDiff(const ShortcutList& shortcuts, const ShortcutList& defaultShortcuts) const
 {
     ShortcutList diff;
+    const std::set<Command> multi = fontdaw::multiScopeCommands(defaultShortcuts); // FontDaw (FD-256)
 
     for (const Shortcut& sc : shortcuts) {
-        auto it = std::find_if(defaultShortcuts.begin(), defaultShortcuts.end(), [&sc](const Shortcut& defSc) {
-            return defSc.command == sc.command;
+        auto it = std::find_if(defaultShortcuts.begin(), defaultShortcuts.end(), [&sc, &multi](const Shortcut& defSc) {
+            return isSameRow(defSc, sc, multi);
         });
 
         if (it == defaultShortcuts.end() || it->sequences != sc.sequences) {
@@ -253,6 +266,8 @@ void CommandShortcutsRegister::mergeShortcuts(ShortcutList& shortcuts, const Sho
 {
     TRACEFUNC;
 
+    const std::set<Command> multi = fontdaw::multiScopeCommands(defaultShortcuts); // FontDaw (FD-256)
+
     ShortcutList needadd;
     for (const Shortcut& defSc : defaultShortcuts) {
         Shortcut scForAdd = defSc;
@@ -260,7 +275,7 @@ void CommandShortcutsRegister::mergeShortcuts(ShortcutList& shortcuts, const Sho
 
         for (Shortcut& sc : shortcuts) {
             //! NOTE If a user shortcut is found, set scope & auto repeat (always use default values)
-            if (sc.command == defSc.command) {
+            if (isSameRow(sc, defSc, multi)) {
                 sc.scope = defSc.scope;
                 sc.autoRepeat = defSc.autoRepeat;
                 found = true;
@@ -309,14 +324,15 @@ void CommandShortcutsRegister::makeUnique(ShortcutList& shortcuts)
     TRACEFUNC;
 
     const ShortcutList all = shortcuts;
+    const std::set<Command> multi = fontdaw::multiScopeCommands(m_defaultShortcuts); // FontDaw (FD-256)
 
     shortcuts.clear();
 
     for (const Shortcut& sc : all) {
         const Command& command = sc.command;
 
-        auto it = std::find_if(shortcuts.begin(), shortcuts.end(), [command](const Shortcut& s) {
-            return s.command == command;
+        auto it = std::find_if(shortcuts.begin(), shortcuts.end(), [&sc, &multi](const Shortcut& s) {
+            return isSameRow(s, sc, multi);
         });
 
         if (it == shortcuts.end()) {
@@ -504,9 +520,11 @@ Ret CommandShortcutsRegister::updateShortcuts(const ShortcutList& shortcuts)
 {
     TRACEFUNC;
 
+    const std::set<Command> multi = fontdaw::multiScopeCommands(m_defaultShortcuts); // FontDaw (FD-256)
+
     for (const Shortcut& sc : shortcuts) {
-        auto it = std::find_if(m_shortcuts.begin(), m_shortcuts.end(), [&sc](const Shortcut& candidate) {
-            return candidate.command == sc.command;
+        auto it = std::find_if(m_shortcuts.begin(), m_shortcuts.end(), [&sc, &multi](const Shortcut& candidate) {
+            return isSameRow(candidate, sc, multi);
         });
         if (it != m_shortcuts.end()) {
             *it = sc;
@@ -585,6 +603,20 @@ const Shortcut& CommandShortcutsRegister::shortcut(const Command& command) const
 const Shortcut& CommandShortcutsRegister::defaultShortcut(const Command& command) const
 {
     return command::findShortcut(m_defaultShortcuts, command);
+}
+
+// FontDaw (FD-256)
+const Shortcut& CommandShortcutsRegister::defaultShortcut(const Command& command, const std::string& scope) const
+{
+    const std::set<Command> multi = fontdaw::multiScopeCommands(m_defaultShortcuts);
+    for (const Shortcut& sc : m_defaultShortcuts) {
+        if (sc.command == command && (!multi.count(command) || sc.scope == scope)) {
+            return sc;
+        }
+    }
+
+    static Shortcut null;
+    return null;
 }
 
 Ret CommandShortcutsRegister::importFromFile(const io::path_t& filePath)

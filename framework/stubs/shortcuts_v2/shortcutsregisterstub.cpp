@@ -65,6 +65,13 @@ const Shortcut& ShortcutsRegisterStub::defaultShortcut(const rcommand::Command&)
     return s;
 }
 
+// FontDaw (FD-256)
+const Shortcut& ShortcutsRegisterStub::defaultShortcut(const rcommand::Command&, const std::string&) const
+{
+    static Shortcut s;
+    return s;
+}
+
 ShortcutList ShortcutsRegisterStub::shortcutsForSequence(const std::string&) const
 {
     return {};

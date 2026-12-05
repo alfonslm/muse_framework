@@ -1,0 +1,8 @@
+[
+    {
+        "scope": "TEST_TAB",
+        "shortcuts": [
+            { "command": "test://dur", "sequences": ["Alt+1"] }
+        ]
+    }
+]

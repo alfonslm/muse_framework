@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <set>
 
 #include "global/io/dir.h"
 #include "global/io/file.h"
@@ -356,6 +357,18 @@ std::vector<PresetInfo> fontdaw::listUserPresets(const IShortcutsConfiguration& 
     return result;
 }
 
+std::set<rcommand::Command> fontdaw::multiScopeCommands(const ShortcutList& list)
+{
+    std::set<rcommand::Command> seen;
+    std::set<rcommand::Command> multi;
+    for (const Shortcut& sc : list) {
+        if (!seen.insert(sc.command).second) {
+            multi.insert(sc.command);
+        }
+    }
+    return multi;
+}
+
 void fontdaw::applyCompletePreset(ShortcutList& defaults, const ShortcutList& preset)
 {
     // rows, scopes and auto-repeat stay those of base + platform; their keys go
@@ -365,9 +378,12 @@ void fontdaw::applyCompletePreset(ShortcutList& defaults, const ShortcutList& pr
 
     movePresetScopes(defaults, preset);
 
+    const std::set<rcommand::Command> multi = multiScopeCommands(defaults);
     for (const Shortcut& entry : preset) {
-        auto it = std::find_if(defaults.begin(), defaults.end(), [&entry](const Shortcut& sc) {
-            return sc.command == entry.command;
+        // a command listed in several scopes is matched by scope too (an entry without a scope
+        // matches none of them)
+        auto it = std::find_if(defaults.begin(), defaults.end(), [&entry, &multi](const Shortcut& sc) {
+            return sc.command == entry.command && (!multi.count(sc.command) || sc.scope == entry.scope);
         });
         if (it != defaults.end()) {
             it->sequences = entry.sequences;
@@ -389,8 +405,9 @@ bool fontdaw::isCompletePreset(const std::string& presetId, const std::vector<Pr
 
 void fontdaw::movePresetScopes(ShortcutList& base, const ShortcutList& preset)
 {
+    const std::set<rcommand::Command> multi = multiScopeCommands(base); // FontDaw (FD-256)
     for (const Shortcut& entry : preset) {
-        if (entry.scope.empty()) {
+        if (entry.scope.empty() || multi.count(entry.command)) {
             continue;
         }
         for (Shortcut& sc : base) {
@@ -407,12 +424,26 @@ void fontdaw::applyRenames(ShortcutList& shortcuts, const std::map<std::string, 
         return;
     }
 
+    // FontDaw (FD-256): a list that already has a row for the new command keeps that one; the
+    // old entry is dropped, not renamed into a second row
+    std::set<rcommand::Command> present;
+    for (const Shortcut& sc : shortcuts) {
+        present.insert(sc.command);
+    }
+
+    ShortcutList result;
     for (Shortcut& sc : shortcuts) {
         auto it = renames.find(sc.command.toString());
         if (it != renames.end()) {
-            sc.command = rcommand::Command(it->second);
+            const rcommand::Command renamed(it->second);
+            if (present.count(renamed)) {
+                continue;
+            }
+            sc.command = renamed;
         }
+        result.push_back(std::move(sc));
     }
+    shortcuts = std::move(result);
 }
 
 bool fontdaw::isRegistered(const rcommand::Command& command, const rcommand::ICommandsRegister& commands)

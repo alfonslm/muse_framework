@@ -254,7 +254,7 @@ void ShortcutsModel::applySequenceToCurrentShortcut(const QString& newSequence, 
     currentShortcut.sequences = Shortcut::sequencesFromString(newSequence.toStdString());
     m_items[row].sequence = sequencesToNativeText(currentShortcut.sequences);
 
-    m_modifiedShortcuts[currentShortcut.command] = currentShortcut;
+    m_modifiedShortcuts[{ currentShortcut.command, currentShortcut.scope }] = currentShortcut;
     LOGD() << "apply sequence to command: " << currentShortcut.command << " new sequence: " << newSequence.toStdString();
 
     if (conflictShortcutIndex >= 0 && conflictShortcutIndex < m_items.size()) {
@@ -271,7 +271,7 @@ void ShortcutsModel::applySequenceToCurrentShortcut(const QString& newSequence, 
         }
         conflictItem.sequence = sequencesToNativeText(conflictShortcut.sequences);
 
-        m_modifiedShortcuts[conflictShortcut.command] = conflictShortcut;
+        m_modifiedShortcuts[{ conflictShortcut.command, conflictShortcut.scope }] = conflictShortcut;
         LOGD() << "clear sequence for command: " << conflictShortcut.command;
 
         notifyAboutShortcutChanged(index(conflictShortcutIndex));
@@ -288,7 +288,7 @@ void ShortcutsModel::clearSelectedShortcuts()
         Item& item = m_items[index.row()];
         item.shortcut.clear();
         item.sequence = "";
-        m_modifiedShortcuts[item.shortcut.command] = item.shortcut;
+        m_modifiedShortcuts[{ item.shortcut.command, item.shortcut.scope }] = item.shortcut;
         notifyAboutShortcutChanged(index);
     }
 
@@ -330,7 +330,7 @@ void ShortcutsModel::resetToDefaultSelectedShortcuts()
                     sc.clear();
                 }
 
-                m_modifiedShortcuts[sc.command] = sc;
+                m_modifiedShortcuts[{ sc.command, sc.scope }] = sc;
 
                 item.sequence = sequencesToNativeText(sc.sequences);
                 notifyAboutShortcutChanged(index(i));
@@ -342,14 +342,14 @@ void ShortcutsModel::resetToDefaultSelectedShortcuts()
         Item& item = m_items[index.row()];
         Shortcut& shortcut = item.shortcut;
 
-        const Shortcut& defaultCommandShortcut = commandShortcutsRegister()->defaultShortcut(shortcut.command);
+        const Shortcut& defaultCommandShortcut = commandShortcutsRegister()->defaultShortcut(shortcut.command, shortcut.scope);
         if (defaultCommandShortcut.isValid()) {
             shortcut = defaultCommandShortcut;
         } else {
             shortcut.sequences = {};
         }
 
-        m_modifiedShortcuts[shortcut.command] = shortcut;
+        m_modifiedShortcuts[{ shortcut.command, shortcut.scope }] = shortcut;
 
         item.sequence = sequencesToNativeText(shortcut.sequences);
 
