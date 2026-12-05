@@ -1,0 +1,8 @@
+[
+    {
+        "scope": "TEST",
+        "shortcuts": [
+            { "command": "test://new", "sequences": ["X"] }
+        ]
+    }
+]

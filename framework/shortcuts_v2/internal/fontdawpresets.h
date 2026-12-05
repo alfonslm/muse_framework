@@ -115,8 +115,16 @@ void movePresetScopes(ShortcutList& base, const ShortcutList& preset);
 
 //! Renames (change: in memory, on read): old command URI -> new, from the app's cfg
 //! ("command_renames"). Applied to every user list as it is read; files are rewritten only by a
-//! later save. If the list already holds a row for the new command, the old entry is dropped
-//! instead of renamed (FD-256): the list's own entry for the new command wins.
+//! later save.
+//! FontDaw (FD-256, FD-262): if the list already holds a row for the new command and that row has
+//! keys, it wins and the old entry is dropped, not renamed into a second row. If every such row has
+//! no sequences, the old entry takes over: the empty row(s) are removed and the old entry is renamed,
+//! keeping its keys and scope. The empty row is a by-product of the same-scope clash rule in a save
+//! made after the rename (the new default row lost its key to the old, unknown command's entry), so
+//! the user's keys are on the old entry and dropping it would lose them.
+//! The comparison is by command only, which is right only for a target that the defaults list in one
+//! scope. Renames to a command listed in several scopes (upstream's set-duration/* tab rows) are not
+//! supported yet and must not be put in command_renames.
 void applyRenames(ShortcutList& shortcuts, const std::map<std::string, std::string>& renames);
 
 //! Built-in files only (change 1): drop entries whose command is not registered or empty (the null

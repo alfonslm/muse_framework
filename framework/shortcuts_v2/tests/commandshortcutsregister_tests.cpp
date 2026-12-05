@@ -1364,3 +1364,120 @@ TEST_F(Shortcuts_TwoScopesTests, DefaultShortcutByScope)
     //! [THEN] A scope the command is not listed in gives the null shortcut
     EXPECT_FALSE(m_register->defaultShortcut(Command("test://dur"), "OTHER").command.isValid());
 }
+
+// FontDaw (FD-262): the legacy two-scope, rename and shortcut() cases below
+class Shortcuts_FD262Tests : public Shortcuts_TwoScopesTests
+{
+public:
+    void useBaseFile(const std::string& file)
+    {
+        ON_CALL(*m_configuration, commandShortcutsAppDataPath(_))
+        .WillByDefault(Invoke([file](const std::string& name) {
+            return io::path_t(std::string(SHORTCUTS_TESTDATA_DIR) + "/" + (name == "shortcuts" ? file : name) + ".json");
+        }));
+    }
+
+    void setRenames()
+    {
+        ON_CALL(*m_configuration, commandRenames())
+        .WillByDefault(Return(std::map<std::string, std::string> { { "test://old", "test://new" } }));
+    }
+};
+
+TEST_F(Shortcuts_FD262Tests, LegacyFileWithBothScopesKeysInTheTabRowIsStable)
+{
+    //! [GIVEN] A legacy user file: test://dur only under the tab scope, with its own key and the normal scope's key.
+    //! Another default row of the tab scope has the key "1"
+    useBaseFile("twoscopes_clash");
+    writeUserFile("shortcuts", R"([
+        { "scope": "TEST_TAB", "shortcuts": [ { "command": "test://dur", "sequences": ["Shift+1", "1"] } ] } ])");
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] The normal row has its default key, the tab row the file's keys, and the other tab row lost "1"
+    auto checkState = [this]() {
+        const ShortcutList& list = m_register->shortcuts();
+        const Shortcut* normal = findRow(list, "test://dur", "TEST");
+        const Shortcut* tab = findRow(list, "test://dur", "TEST_TAB");
+        const Shortcut* tabone = findRow(list, "test://tabone", "TEST_TAB");
+        ASSERT_NE(normal, nullptr);
+        ASSERT_NE(tab, nullptr);
+        ASSERT_NE(tabone, nullptr);
+        EXPECT_EQ(normal->sequences, seqs({ "1" }));
+        EXPECT_EQ(tab->sequences, seqs({ "Shift+1", "1" }));
+        EXPECT_TRUE(tabone->sequences.empty());
+        EXPECT_EQ(countRows(list, "test://dur"), 2u);
+    };
+    checkState();
+
+    //! [WHEN] An unrelated change is saved and the shortcuts are reloaded
+    ShortcutList modified = m_register->shortcuts();
+    for (Shortcut& sc : modified) {
+        if (sc.command == Command("test://e")) {
+            sc.sequences = seqs({ "Y" });
+        }
+    }
+    ASSERT_TRUE(m_register->updateShortcuts(modified));
+    m_register->reload();
+
+    //! [THEN] The state is the same
+    checkState();
+    const Shortcut* e = findRow(m_register->shortcuts(), "test://e", "TEST");
+    ASSERT_NE(e, nullptr);
+    EXPECT_EQ(e->sequences, seqs({ "Y" }));
+}
+
+TEST_F(Shortcuts_FD262Tests, RenameTakesOverEmptyRow)
+{
+    //! [GIVEN] test://old was renamed to test://new (default key "X"); the user file, as a save after
+    //! the rename wrote it, has the old entry with the key and an empty row for the new command
+    useBaseFile("renames_base");
+    setRenames();
+    writeUserFile("shortcuts", R"([ { "scope": "TEST", "shortcuts": [
+        { "command": "test://old", "sequences": ["X"] }, { "command": "test://new", "sequences": [] } ] } ])");
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] test://new has the key, and there is no row for the old command
+    EXPECT_EQ(m_register->shortcut(Command("test://new")).sequences, seqs({ "X" }));
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://new"), 1u);
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://old"), 0u);
+}
+
+TEST_F(Shortcuts_FD262Tests, RenameTakesOverEmptyRowInAnotherScope_TakesDefaultScope)
+{
+    //! [GIVEN] As above, but the old entry is under another scope than the empty new row
+    useBaseFile("renames_base");
+    setRenames();
+    writeUserFile("shortcuts", R"([
+        { "scope": "OTHER", "shortcuts": [ { "command": "test://old", "sequences": ["X"] } ] },
+        { "scope": "TEST", "shortcuts": [ { "command": "test://new", "sequences": [] } ] } ])");
+
+    //! [WHEN] The register is initialized
+    initRegister();
+
+    //! [THEN] One row for test://new with the key, in the default's scope; none for the old command
+    ASSERT_EQ(countRows(m_register->shortcuts(), "test://new"), 1u);
+    const Shortcut& sc = m_register->shortcut(Command("test://new"));
+    EXPECT_EQ(sc.sequences, seqs({ "X" }));
+    EXPECT_EQ(sc.scope, "TEST");
+    EXPECT_EQ(countRows(m_register->shortcuts(), "test://old"), 0u);
+}
+
+// Documents current behaviour (display callers show this row's keys), not a requirement
+TEST_F(Shortcuts_FD262Tests, ShortcutOfATwoScopeCommandIsTheFirstRow)
+{
+    //! [GIVEN] No user file: the first row is the normal scope's
+    initRegister();
+    EXPECT_EQ(m_register->shortcut(Command("test://dur")).scope, "TEST");
+    EXPECT_EQ(m_register->shortcut(Command("test://dur")).sequences, seqs({ "1" }));
+
+    //! [GIVEN] A user file that lists only the tab row: user rows come first
+    writeUserFile("shortcuts", R"([
+        { "scope": "TEST_TAB", "shortcuts": [ { "command": "test://dur", "sequences": ["Ctrl+1"] } ] } ])");
+    m_register->reload();
+    EXPECT_EQ(m_register->shortcut(Command("test://dur")).scope, "TEST_TAB");
+    EXPECT_EQ(m_register->shortcut(Command("test://dur")).sequences, seqs({ "Ctrl+1" }));
+}
