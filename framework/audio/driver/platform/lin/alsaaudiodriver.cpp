@@ -31,6 +31,7 @@
 #include <pthread.h>
 
 #include "audio/common/outputlatency.h"
+#include "audio/common/audiodropouts.h"
 
 #include "translation.h"
 #include "log.h"
@@ -85,6 +86,8 @@ static void* alsaThread(void* aParam)
         snd_pcm_sframes_t pcm = snd_pcm_writei(data->alsaDeviceHandle, data->buffer, data->samples);
         if (pcm != -EPIPE) {
         } else {
+            //! FontDaw (FD-284): the driver reports an underrun
+            AudioDropouts::countDriverUnderrun();
             snd_pcm_prepare(data->alsaDeviceHandle);
         }
     }

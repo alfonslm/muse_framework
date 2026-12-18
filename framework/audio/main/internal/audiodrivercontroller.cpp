@@ -25,6 +25,7 @@
 #include "common/audiotaskscheduler.h"
 #include "common/iaudiotaskscheduler.h"
 #include "common/outputlatency.h"
+#include "common/audiodropouts.h"
 #include "global/async/async.h"
 
 #include "audio/driver/platform/dummy/dummyaudiodriver.h"
@@ -58,6 +59,8 @@ void AudioDriverController::setNewDriver(IAudioDriverPtr newDriver)
     //! NOTE The latency measured by the previous driver is not relevant anymore
     //! (and the new driver might not measure it at all)
     OutputLatency::reset();
+    //! FontDaw (FD-284): the dropouts of the previous driver are not relevant either
+    AudioDropouts::reset();
 
     if (m_audioDriver) {
         // subscribe
