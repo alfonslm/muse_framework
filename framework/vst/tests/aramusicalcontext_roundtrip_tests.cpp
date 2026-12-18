@@ -323,7 +323,13 @@ protected:
         EXPECT_EQ(tempoViolation(tempo), "");
         EXPECT_EQ(barViolation(bars), "");
 
-        m_model->map = map;
+        // Bind with a plain map first, then send the case's map as a change: ARATestPlugIn reads (and,
+        // built with ARA_VALIDATE_API_CALLS, validates) the musical context content when it is told
+        // that the content changed (doUpdateMusicalContextContent), not necessarily at creation
+        auto plain = std::make_shared<audio::MusicalTimeMap>();
+        plain->tempo.push_back({ 0.0, 0.0, 2.0 });
+        plain->bars.push_back({ 0.0, 4, 4, 0.0 });
+        m_model->map = plain;
         m_model->documents[7] = "doc1";
 
         AraHost host;
@@ -339,6 +345,13 @@ protected:
         EXPECT_TRUE(instance->isLoaded());
         EXPECT_EQ(instance->araBound(), std::optional<bool>(true));
         EXPECT_EQ(host.controllerCount(), 1u);
+
+        m_model->map = map;
+        m_model->mapChanged.send(AraDocumentId("doc1"));
+        for (int i = 0; i < 5; ++i) {
+            QCoreApplication::processEvents();
+            async::processMessages();
+        }
 
         for (auto& i : m_instances) {
             i->unload();
