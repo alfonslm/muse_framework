@@ -119,7 +119,10 @@ ARA::ARAContentReaderHostRef AraContentAccessController::createMusicalContextCon
         auto reader = std::make_unique<Reader>();
         reader->type = type;
         if (type == ARA::kARAContentTypeTempoEntries) {
-            for (const AraTempoEntry& e : araTempoEntries(*m_map)) {
+            // always nudged: the SDK validator (ARAContentValidator.h) requires timePosition and
+            // quarterPosition of consecutive entries to be strictly increasing, so a stop (two points
+            // at one quarter position) must not reach the plug-in as it is
+            for (const AraTempoEntry& e : araTempoEntries(*m_map, /*nudgeStops*/ true)) {
                 ARA::ARAContentTempoEntry entry {};
                 entry.timePosition = e.timePosition;
                 entry.quarterPosition = e.quarterPosition;

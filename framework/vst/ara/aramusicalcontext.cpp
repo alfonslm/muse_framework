@@ -20,6 +20,7 @@
  */
 #include "aramusicalcontext.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "log.h"
@@ -29,6 +30,7 @@ using namespace muse::audio;
 namespace muse::vst::ara {
 namespace {
 constexpr double NUDGE_QUARTERS = 1.0 / 1024.0;
+constexpr double NUDGE_SECONDS = 1.0 / 1024.0;
 constexpr double REGULAR_LENGTH_TOLERANCE = 1e-9;
 constexpr double WHOLE_TOLERANCE = 1e-6;
 constexpr int MAX_DENOMINATOR = 64;
@@ -63,16 +65,24 @@ std::vector<AraTempoEntry> araTempoEntries(const MusicalTimeMap& map, bool nudge
 
     for (const MusicalTimeMap::TempoPoint& point : clean.tempo) {
         double quarters = point.quarters;
-        // a stop: each further point at the same position goes 1/1024 after the entry before it
-        if (nudgeStops && !entries.empty() && quarters <= entries.back().quarterPosition) {
-            quarters = entries.back().quarterPosition + NUDGE_QUARTERS;
+        double secs = point.secs;
+        if (nudgeStops && !entries.empty()) {
+            // a stop: each further point at the same position goes 1/1024 after the entry before it
+            if (quarters <= entries.back().quarterPosition) {
+                quarters = entries.back().quarterPosition + NUDGE_QUARTERS;
+            }
+            // the same for two points at the same time (a jump in position): the SDK validator wants
+            // the time strictly increasing too
+            if (secs <= entries.back().timePosition) {
+                secs = entries.back().timePosition + NUDGE_SECONDS;
+            }
         }
-        entries.push_back({ point.secs, quarters });
+        entries.push_back({ secs, quarters });
     }
 
     // M3: the SDK takes the tempo after the last entry from the last two
     const MusicalTimeMap::TempoPoint& last = clean.tempo.back();
-    entries.push_back({ last.secs + 1.0 / last.bps, entries.back().quarterPosition + 1.0 });
+    entries.push_back({ std::max(last.secs, entries.back().timePosition) + 1.0 / last.bps, entries.back().quarterPosition + 1.0 });
 
     return entries;
 }

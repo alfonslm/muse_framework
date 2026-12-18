@@ -149,6 +149,23 @@ TEST_F(Vst_AraMusicalContextTests, TempoEntries_TwoPointsAtOneQuarter)
     EXPECT_DOUBLE_EQ(nudged[2].quarterPosition, 8.0 + 1.0 / 1024.0);
 }
 
+TEST_F(Vst_AraMusicalContextTests, TempoEntries_TwoPointsAtOneTimeAreNudgedInTime)
+{
+    MusicalTimeMap map;
+    map.tempo = { tp(0.0, 0.0, 2.0), tp(4.0, 8.0, 2.0), tp(4.0, 12.0, 2.0) };
+
+    const auto plain = araTempoEntries(map, false);
+    ASSERT_EQ(plain.size(), 4u);
+    EXPECT_DOUBLE_EQ(plain[1].timePosition, plain[2].timePosition);
+
+    const auto nudged = araTempoEntries(map, true);
+    ASSERT_EQ(nudged.size(), 4u);
+    for (size_t i = 1; i < nudged.size(); ++i) {
+        EXPECT_GT(nudged[i].timePosition, nudged[i - 1].timePosition);
+        EXPECT_GT(nudged[i].quarterPosition, nudged[i - 1].quarterPosition);
+    }
+}
+
 TEST_F(Vst_AraMusicalContextTests, TempoEntries_CarelessMap)
 {
     MusicalTimeMap map;

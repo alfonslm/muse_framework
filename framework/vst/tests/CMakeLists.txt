@@ -49,11 +49,9 @@ if (MUSE_MODULE_VST_ARA)
         list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahooks_tests.cpp)
         # The ARA host (bind, wait, release, lifetimes, deinit) against ARATestPlugIn with a fake model
         list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahost_tests.cpp)
+        # The musical map's round trip through the SDK validator's rules, and a bind with each map
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aramusicalcontext_roundtrip_tests.cpp)
         list(APPEND MODULE_TEST_LINK muse_audioplugins)
-        # TODO(FontDaw ARA 4a): with the implementation, tests against ARATestPlugIn: binding before
-        # activation (A3), the musical-map round trip through ARAContentValidator (the cases of the
-        # design's "The musical map"), and ARA mode toggled by remove and re-add, with a state report
-        # that keeps the new value (note B of #58).
     endif()
 endif()
 

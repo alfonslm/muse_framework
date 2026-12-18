@@ -481,10 +481,8 @@ void VstPluginInstance::syncControllerToComponentState()
 
 void VstPluginInstance::rescanParams()
 {
-    // TODO(FontDaw ARA 4a): note B of framework #58: the "araMode" key (ARA_MODE_CONFIG_KEY) is never
-    // changed here or by any other in-place path; it changes only when the mixer removes the insert
-    // and adds it again. A test toggles ARA mode that way and checks that a later state report keeps
-    // the new value.
+    //! The host's keys of the insert, "araMode" among them, survive a state report (withPluginState); ARA mode
+    //! changes only by removing and re-adding the insert.
     ONLY_MAIN_THREAD(threadSecurer);
 
     if (!m_isLoaded) {

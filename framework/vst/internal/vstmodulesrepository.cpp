@@ -87,8 +87,6 @@ void VstModulesRepository::addPluginModule(const muse::audio::AudioResourceId& r
     m_modules.emplace(resourceId, std::move(module));
 }
 
-// TODO(FontDaw ARA 4a): an ARA document controller holds its own PluginModulePtr (M8), so removing the
-// module here cannot unload code a controller still runs; nothing changes in this function.
 void VstModulesRepository::removePluginModule(const muse::audio::AudioResourceId& resourceId)
 {
     ONLY_MAIN_THREAD(threadSecurer);
