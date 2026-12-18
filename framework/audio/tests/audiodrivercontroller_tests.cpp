@@ -1107,6 +1107,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_ReopensWithOverride_
     //! [GIVEN] The saved buffer size is 512 and the headphones are opened
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
 
     const OutputSpec expectedOutput = withBufferSize(DESIRED_OUTPUT_SPEC, OVERRIDE_SIZE);
@@ -1135,6 +1137,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_Clear_ReopensAtSaved
     //! [GIVEN] The saved buffer size is 512 and an override is set
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1164,6 +1168,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_Refused_ReturnsFalse
     constexpr samples_t PREVIOUS_SIZE = 256;
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(PREVIOUS_SIZE));
     async::processMessages();
@@ -1198,6 +1204,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_SameValue_DoesNotReo
     //! [GIVEN] The headphones are opened with an override
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1250,6 +1258,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_SelectOutputDevice_O
     .WillByDefault(Return(DESIRED_OUTPUT_SPEC));
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1277,6 +1287,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_SelectOutputDevice_R
     .WillByDefault(Return(DESIRED_OUTPUT_SPEC));
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1313,6 +1325,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DeviceListChange_Reo
     //! [GIVEN] The headphones are opened with an override
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1337,6 +1351,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DeviceListChange_Ref
     //! [GIVEN] The headphones are opened with an override
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1373,6 +1389,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DeviceListChange_Las
     .WillByDefault(Return(DEFAULT_OUTPUT_SPEC));
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
 
     //! [GIVEN] A driver that doesn't report its spec when opened, so there is no last valid spec
     ON_CALL(*m_currentDriver->mock, open(_, _))
@@ -1410,6 +1428,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_SwitchToDefaultDrive
     .WillByDefault(Return(DEFAULT_OUTPUT_SPEC));
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
 
     //! [GIVEN] The headphones are opened with an override
     givenOpened(HEADPHONES);
@@ -1442,6 +1462,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_ChangeCurrentAudioDr
     .WillByDefault(Return(DEFAULT_OUTPUT_SPEC));
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1470,6 +1492,8 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_ChangeSampleRate_Kee
     //! [GIVEN] The headphones are opened with an override
     ON_CALL(*m_configuration, driverBufferSize())
     .WillByDefault(Return(SAVED_SIZE));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();

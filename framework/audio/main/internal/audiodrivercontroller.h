@@ -92,7 +92,7 @@ private:
     bool isOutputDeviceAvailable(const AudioDeviceID& deviceId) const; // FontDaw (FD-230)
     void updateOutputSpec();
     void dropBufferSizeOverride(); // FontDaw (FD-282)
-    samples_t requestedBufferSize() const; // FontDaw (FD-282)
+    samples_t savedBufferSize() const; // FontDaw (FD-282)
 
     IAudioDriver::Callback m_callback;
     IAudioTaskSchedulerPtr m_audioTaskScheduler;
