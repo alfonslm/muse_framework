@@ -114,6 +114,9 @@ void VSTModule::onInit(const IApplication::RunMode& mode)
     m_configuration->init();
     m_pluginModulesRepo->init();
 
+    // TODO(FontDaw ARA 4a): with MUSE_MODULE_VST_ARA, create the AraHost (vst/ara/arahost.h) and
+    // init() it: it sets the bind hook. The app registers IAraDocumentModel.
+
     if (mode == IApplication::RunMode::GuiApp) {
         KeyswitchMapRegistry::instance().ensureDefaultMapExists();
     }
@@ -136,6 +139,9 @@ void VSTModule::onDeinit()
     m_pluginInstancesRegister->unloadAll();
     VstPluginInstance::releaseDeferredResources();
 
+    // TODO(FontDaw ARA 4a): with MUSE_MODULE_VST_ARA, AraHost::deinit() goes right before this line
+    // (S5): destroy the remaining document controllers, uninitialise ARA per factory, then let the
+    // modules go.
     m_pluginModulesRepo->deInit();
 
     trace::stop();

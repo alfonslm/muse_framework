@@ -347,6 +347,11 @@ void VstPluginInstance::load()
             return;
         }
 
+        // TODO(FontDaw ARA 4a): call the ARA bind hook here (vst/ara/arabindhook.h), right after init()
+        // and before getProcessContextRequirements, setComponentHandler and
+        // syncControllerToComponentState (A3; SDK: binding precedes them, setActive, setState and the
+        // GUI). The hook answers asynchronously on main; the rest of this block becomes its
+        // continuation. With no hook set (ARA off) the block runs on as before.
         //! Asked once, after initialize and before the component is activated
         if (PluginComponentPtr component = m_pluginProvider->component()) {
             Steinberg::FUnknownPtr<Steinberg::Vst::IProcessContextRequirements> requirements(component);
@@ -398,6 +403,10 @@ void VstPluginInstance::syncControllerToComponentState()
 
 void VstPluginInstance::rescanParams()
 {
+    // TODO(FontDaw ARA 4a): note B of framework #58: the "araMode" key (ARA_MODE_CONFIG_KEY) is never
+    // changed here or by any other in-place path; it changes only when the mixer removes the insert
+    // and adds it again. A test toggles ARA mode that way and checks that a later state report keeps
+    // the new value.
     ONLY_MAIN_THREAD(threadSecurer);
 
     if (!m_isLoaded) {

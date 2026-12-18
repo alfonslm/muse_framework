@@ -34,6 +34,7 @@ target_sources(muse_vst PRIVATE
     vsterrors.h
     vstpluginattrs.h
     ara/arapluginattrs.h
+    ara/arabindhook.h
     vsttypes.h
     vstcommands.h
     vstmodule.cpp
@@ -105,6 +106,13 @@ if (MUSE_MODULE_VST_ARA)
     target_sources(muse_vst PRIVATE
         ara/araplugininfo.h
         ara/araplugininfo.cpp
+        # Step 4a, skeleton: declarations only (draft PR). TODO(FontDaw ARA 4a): add arahost.cpp,
+        # aradocumentcontroller.cpp, arahostinterfaces.cpp and aramusicalcontext.cpp as each is written.
+        ara/iaradocumentmodel.h
+        ara/arahost.h
+        ara/aradocumentcontroller.h
+        ara/arahostinterfaces.h
+        ara/aramusicalcontext.h
     )
 endif()
 

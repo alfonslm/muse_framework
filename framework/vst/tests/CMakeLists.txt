@@ -33,6 +33,8 @@ set(MODULE_TEST_LINK muse_vst vst3sdk muse_uicomponents muse_ui muse_audio_engin
 if (MUSE_MODULE_VST_ARA)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arasdk_tests.cpp)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/araplugininfo_tests.cpp)
+    # TODO(FontDaw ARA 4a): aramusicalcontext_tests.cpp (the conversion, without a plug-in) and
+    # aradocumentcontroller_tests.cpp (F4: the graph mirrored with a fake document controller).
     list(APPEND MODULE_TEST_LINK arasdk)
 
     # Celemony's ARATestPlugIn, a real ARA plug-in for the scan tests. Linux only for now: macOS and
@@ -40,6 +42,10 @@ if (MUSE_MODULE_VST_ARA)
     if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_subdirectory(aratestplugin)
         list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aratestplugin_tests.cpp)
+        # TODO(FontDaw ARA 4a): with the implementation, tests against ARATestPlugIn: binding before
+        # activation (A3), the musical-map round trip through ARAContentValidator (the cases of the
+        # design's "The musical map"), and ARA mode toggled by remove and re-add, with a state report
+        # that keeps the new value (note B of #58).
     endif()
 endif()
 
