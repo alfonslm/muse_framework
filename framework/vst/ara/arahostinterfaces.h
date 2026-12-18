@@ -20,6 +20,7 @@
  */
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <map>
 #include <memory>
@@ -191,4 +192,8 @@ public:
 //! static function pointer, valid for the whole run, whose function writes a LOGE line with the
 //! category, the address of the problematic argument and the diagnosis (the SDK passes no file or line).
 ARA::ARAAssertFunction* araAssertFunctionAddress();
+
+//! How many times the assert function has been called in this process (for tests: ARATestPlugIn's
+//! validation must raise none)
+size_t araAssertCount();
 }

@@ -43,6 +43,9 @@
 #include "internal/vstcommandsregister.h"
 #include "internal/vstcommandsstate.h"
 #include "internal/synth/keyswitchmapregistry.h"
+#ifdef MUSE_MODULE_VST_ARA
+#include "ara/arahost.h"
+#endif
 
 #include "log.h"
 #include "muse_framework_config.h"
@@ -56,6 +59,9 @@ using namespace muse::audio;
 using namespace muse::audioplugins;
 
 static const std::string mname("vst");
+
+VSTModule::VSTModule() = default;
+VSTModule::~VSTModule() = default;
 
 std::string VSTModule::moduleName() const
 {
@@ -114,9 +120,12 @@ void VSTModule::onInit(const IApplication::RunMode& mode)
     m_configuration->init();
     m_pluginModulesRepo->init();
 
-    // TODO(FontDaw ARA 4a): with MUSE_MODULE_VST_ARA, create the AraHost (vst/ara/arahost.h) and
-    // init() it: it sets the bind and release hooks. The app registers IAraDocumentModel; without it
-    // every instance stays plain.
+#ifdef MUSE_MODULE_VST_ARA
+    // Sets the bind and release hooks. The app registers IAraDocumentModel; without it every instance
+    // stays plain.
+    m_araHost = std::make_unique<ara::AraHost>();
+    m_araHost->init();
+#endif
 
     if (mode == IApplication::RunMode::GuiApp) {
         KeyswitchMapRegistry::instance().ensureDefaultMapExists();
@@ -140,9 +149,13 @@ void VSTModule::onDeinit()
     m_pluginInstancesRegister->unloadAll();
     VstPluginInstance::releaseDeferredResources();
 
-    // TODO(FontDaw ARA 4a): with MUSE_MODULE_VST_ARA, AraHost::deinit() goes right before this line
-    // (S5): clear both hooks and drop pending binds (M1), destroy the remaining document controllers,
-    // uninitialise ARA per factory, then let the modules go.
+#ifdef MUSE_MODULE_VST_ARA
+    // S5: clears both hooks, drops pending binds, destroys the document controllers, uninitialises ARA
+    if (m_araHost) {
+        m_araHost->deinit();
+        m_araHost.reset();
+    }
+#endif
     m_pluginModulesRepo->deInit();
 
     trace::stop();

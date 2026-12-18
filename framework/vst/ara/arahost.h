@@ -20,6 +20,8 @@
  */
 #pragma once
 
+#include <chrono>
+#include <cstddef>
 #include <map>
 #include <memory>
 #include <string>
@@ -27,10 +29,15 @@
 
 #include "modularity/ioc.h"
 #include "async/asyncable.h"
+#include "audioplugins/iaudiopluginsloadguard.h"
 
+#include "../ivstmodulesrepository.h"
 #include "iaradocumentmodel.h"
 #include "arabindhook.h"
 #include "aradocumentcontroller.h"
+#include "arahostinterfaces.h"
+
+class QTimer;
 
 //! The ARA host of the VST module (built only with MUSE_MODULE_VST_ARA). Sets the bind and release
 //! hooks, owns the document controllers and the process-wide ARA initialisation. Main thread only.
@@ -38,8 +45,13 @@ namespace muse::vst::ara {
 class AraHost : public async::Asyncable
 {
     GlobalInject<IAraDocumentModel> documentModel;
+    GlobalInject<IVstModulesRepository> modulesRepo;
+    GlobalInject<muse::audioplugins::IAudioPluginsLoadGuard> loadGuard;
 
 public:
+    AraHost();
+    ~AraHost();
+
     //! VSTModule::onInit: sets VstPluginInstance's bind and release hooks, subscribes to the model's
     //! channels (when a model is registered)
     void init();
@@ -48,6 +60,13 @@ public:
     //! modules repository's deInit(): clears both hooks and drops pending binds (M1), destroys the
     //! remaining controllers, uninitialises ARA per factory, then lets the modules go
     void deinit();
+
+    //! How long a bind waits for its track's document (S2); 2000 ms by default. For tests.
+    void setBindTimeout(std::chrono::milliseconds timeout);
+
+    //! For tests
+    size_t controllerCount() const;
+    size_t pendingBindCount() const;
 
 private:
     //! The bind hook (M7). Plain at once: no model registered, not marked (context.araMode, S1), a copy,
@@ -74,11 +93,35 @@ private:
     //! instances left; the others go with their last instance (S9)
     void onDocumentClosed(const AraDocumentId& documentId);
 
+    //! A bind waiting for its track's document. The timer is single-shot and runs the bind timeout.
+    struct PendingBind {
+        AraBindContext context;
+        PluginComponentPtr component;
+        AraBindDone done;
+        std::unique_ptr<QTimer> timer;
+    };
+
+    //! Looks the document up and goes on; `timedOut` makes "not known yet" final (plain)
+    void tryBind(Steinberg::Vst::IComponent* key, bool timedOut);
+    //! Document known: the factory, the controller and the bind. True when bound.
+    bool bindToDocument(const AraBindContext& context, const PluginComponentPtr& component, const AraDocumentId& documentId,
+                        IAraDocumentModel& model);
+    void onTrackAnnounced(muse::audio::TrackId trackId);
+    void destroyIfPossible(const std::pair<AraDocumentId, std::string>& key);
+
+    //! Posts the poster's functions to main; created first, so that it is destroyed last: it outlives
+    //! every controller
+    AraMainThreadPoster m_poster;
+    std::chrono::milliseconds m_bindTimeout { 2000 };
+    bool m_initialised = false;
+
     //! (document, factory ID) -> controller
     std::map<std::pair<AraDocumentId, std::string>, AraDocumentControllerPtr> m_controllers;
     //! factory ID -> (module that keeps the code loaded, factory)
     std::map<std::string, std::pair<PluginModulePtr, const ARA::ARAFactory*> > m_initialisedFactories;
     //! Binds waiting for their track, by component (cancelled by onRelease and deinit)
-    // TODO(FontDaw ARA 4a): the pending binds: component -> (context, done, deadline)
+    std::map<Steinberg::Vst::IComponent*, PendingBind> m_pending;
+    //! Bound component -> its controller and key in m_controllers, kept for the release
+    std::map<Steinberg::Vst::IComponent*, std::pair<AraDocumentId, std::string> > m_boundTo;
 };
 }

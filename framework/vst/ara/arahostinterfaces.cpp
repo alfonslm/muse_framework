@@ -20,6 +20,8 @@
  */
 #include "arahostinterfaces.h"
 
+#include <atomic>
+
 #include <QMetaObject>
 
 #include "log.h"
@@ -27,8 +29,11 @@
 using namespace muse::vst::ara;
 
 namespace {
+std::atomic<size_t> s_assertCount { 0 };
+
 void araAssertToLog(ARA::ARAAssertCategory category, const void* problematicArgument, const char* diagnosis)
 {
+    s_assertCount.fetch_add(1, std::memory_order_relaxed);
     LOGE() << "ARA assert, category " << static_cast<int>(category) << ", argument at " << problematicArgument
            << ": " << (diagnosis ? diagnosis : "(no diagnosis)");
 }
@@ -40,6 +45,11 @@ ARA::ARAAssertFunction s_assertFunction = &araAssertToLog;
 ARA::ARAAssertFunction* muse::vst::ara::araAssertFunctionAddress()
 {
     return &s_assertFunction;
+}
+
+size_t muse::vst::ara::araAssertCount()
+{
+    return s_assertCount.load(std::memory_order_relaxed);
 }
 
 // ---- AraMainThreadPoster ----

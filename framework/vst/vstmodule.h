@@ -24,15 +24,25 @@
 
 #include <memory>
 
+#include "muse_framework_config.h"
+
 #include "modularity/imodulesetup.h"
 
 namespace muse::vst {
+#ifdef MUSE_MODULE_VST_ARA
+namespace ara {
+class AraHost;
+}
+#endif
 class VstConfiguration;
 class VstModulesRepository;
 class VstInstancesRegister;
 class VSTModule : public modularity::IModuleSetup
 {
 public:
+    VSTModule();
+    ~VSTModule();
+
     std::string moduleName() const override;
 
     void registerExports() override;
@@ -46,6 +56,9 @@ private:
     std::shared_ptr<VstConfiguration> m_configuration;
     std::shared_ptr<VstModulesRepository> m_pluginModulesRepo;
     std::shared_ptr<VstInstancesRegister> m_pluginInstancesRegister;
+#ifdef MUSE_MODULE_VST_ARA
+    std::unique_ptr<ara::AraHost> m_araHost;
+#endif
 };
 
 class VstActionsController;

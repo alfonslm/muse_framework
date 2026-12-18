@@ -47,6 +47,8 @@ if (MUSE_MODULE_VST_ARA)
         # The hooks of VstPluginInstance against ARATestPlugIn, and canRunInAraMode (with the known
         # plug-ins register mock, hence muse_audioplugins)
         list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahooks_tests.cpp)
+        # The ARA host (bind, wait, release, lifetimes, deinit) against ARATestPlugIn with a fake model
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahost_tests.cpp)
         list(APPEND MODULE_TEST_LINK muse_audioplugins)
         # TODO(FontDaw ARA 4a): with the implementation, tests against ARATestPlugIn: binding before
         # activation (A3), the musical-map round trip through ARAContentValidator (the cases of the
