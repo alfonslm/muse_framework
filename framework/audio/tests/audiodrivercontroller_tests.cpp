@@ -1691,9 +1691,11 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_Open_OverrideRefused
 
 TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropIsDeliveredAfterTheReopen)
 {
-    //! [GIVEN] The headphones are opened with an override, and refuse it now
+    //! [GIVEN] The headphones are chosen and opened with an override
     ON_CALL(*m_configuration, desiredOutputSpec())
     .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
+    givenSavedDevice(HEADPHONES);
+    givenDevices(*m_currentDriver, { { DEFAULT_DEVICE_ID, "System default" }, { HEADPHONES, "Headphones" } });
     givenOpened(HEADPHONES);
     ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
     async::processMessages();
@@ -1701,15 +1703,22 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropIsDeliveredAfter
 
     const OutputSpec overrideOutput = withBufferSize(DESIRED_OUTPUT_SPEC, OVERRIDE_SIZE);
     const OutputSpec savedOutput = withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE);
-    ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, overrideOutput), _))
-    .WillByDefault(Return(false));
+
+    //! [GIVEN] The headphones refuse both the override and the saved size, so the retry fails too
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, overrideOutput), _))
+    .WillOnce(Return(false));
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, savedOutput), _))
+    .WillOnce(Return(false));
+
+    //! [GIVEN] The system default device opens at the saved size
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(DEFAULT_DEVICE_ID, savedOutput), _));
 
     //! [GIVEN] A receiver that reads the controller's state when the reason arrives
     bool receivedOpened = false;
     IAudioDriver::Spec receivedSpec;
-    int received = 0;
-    m_controller->bufferSizeOverrideDropped().onReceive(this, [&](BufferSizeOverrideDropReason) {
-        ++received;
+    std::vector<BufferSizeOverrideDropReason> reasons;
+    m_controller->bufferSizeOverrideDropped().onReceive(this, [&](BufferSizeOverrideDropReason reason) {
+        reasons.push_back(reason);
         receivedOpened = m_controller->isOpened();
         receivedSpec = m_controller->activeSpec();
     });
@@ -1718,9 +1727,50 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropIsDeliveredAfter
     notifyDevicesChanged(*m_currentDriver);
     async::processMessages();
 
-    //! [THEN] The reopen had finished when the reason arrived
-    ASSERT_EQ(received, 1);
+    //! [THEN] The fallback device was open when the reason arrived (delivered synchronously, the
+    //! driver would still have been closed)
+    ASSERT_EQ(reasons.size(), 1u);
+    EXPECT_EQ(reasons.front(), BufferSizeOverrideDropReason::DeviceFallback);
     EXPECT_TRUE(receivedOpened);
-    EXPECT_THAT(receivedSpec, SpecIs(HEADPHONES, savedOutput));
+    EXPECT_EQ(receivedSpec.deviceId, AudioDeviceID(DEFAULT_DEVICE_ID));
+}
+
+//! FontDaw (FD-282): a reason queued by a drop is not delivered when a newer override was set before it arrived
+TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_StaleDropIsNotDelivered)
+{
+    //! [GIVEN] The headphones are opened with an override
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
+    givenOpened(HEADPHONES);
+    ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
+    async::processMessages();
+
+    const samples_t newSize = 64;
+    const OutputSpec overrideOutput = withBufferSize(DESIRED_OUTPUT_SPEC, OVERRIDE_SIZE);
+    const OutputSpec savedOutput = withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE);
+    const OutputSpec newOutput = withBufferSize(DESIRED_OUTPUT_SPEC, newSize);
+    m_currentDriver->activeSpec.output = DESIRED_OUTPUT_SPEC;
+
+    //! [GIVEN] The headphones refuse the override now, but take the saved size and the new one
+    ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, overrideOutput), _))
+    .WillByDefault(Return(false));
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, overrideOutput), _));
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, savedOutput), _));
+    EXPECT_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, newOutput), _));
+
+    subscribeDrops();
+
+    //! [WHEN] The device list changes: the first processMessages runs the handler, which drops the
+    //! override and queues the reason (a further message, delivered by the next processMessages)
+    m_currentDriver->availableOutputDevicesChanged.notify();
+    async::processMessages();
+
+    //! [WHEN] A newer override is set before the queued reason arrives
+    ASSERT_TRUE(m_controller->setBufferSizeOverride(newSize));
+    async::processMessages();
+
+    //! [THEN] The stale reason is not delivered, and the newer override stays
+    EXPECT_TRUE(m_drops.empty());
+    EXPECT_EQ(m_controller->bufferSizeOverride(), std::optional<samples_t>(newSize));
 }
 }

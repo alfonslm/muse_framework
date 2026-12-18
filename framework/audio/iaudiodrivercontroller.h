@@ -77,7 +77,7 @@ public:
     virtual std::optional<samples_t> bufferSizeOverride() const = 0;
     //! FontDaw (FD-282): the controller dropped the override itself; delivered on the main thread's
     //! message queue, after the reopen that caused it has finished and the controller's state
-    //! (driver, device, spec) is settled
+    //! (driver, device, spec) is settled. Not delivered when a newer override was set before it arrived.
     virtual async::Channel<BufferSizeOverrideDropReason> bufferSizeOverrideDropped() const = 0;
 
     virtual std::vector<sample_rate_t> availableOutputDeviceSampleRates() const = 0;
