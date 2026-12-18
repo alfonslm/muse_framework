@@ -108,12 +108,13 @@ if (MUSE_MODULE_VST_ARA)
         ara/araplugininfo.h
         ara/araplugininfo.cpp
         # Step 4a, skeleton: declarations only (draft PR). TODO(FontDaw ARA 4a): add arahost.cpp,
-        # aradocumentcontroller.cpp, arahostinterfaces.cpp and aramusicalcontext.cpp as each is written.
+        # aradocumentcontroller.cpp and arahostinterfaces.cpp as each is written.
         ara/iaradocumentmodel.h
         ara/arahost.h
         ara/aradocumentcontroller.h
         ara/arahostinterfaces.h
         ara/aramusicalcontext.h
+        ara/aramusicalcontext.cpp
     )
 endif()
 
