@@ -34,6 +34,7 @@ if (MUSE_MODULE_VST_ARA)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arasdk_tests.cpp)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/araplugininfo_tests.cpp)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aramusicalcontext_tests.cpp)
+    list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahostinterfaces_tests.cpp)
     # TODO(FontDaw ARA 4a): aradocumentcontroller_tests.cpp (F4: the graph mirrored with a fake
     # document controller).
     list(APPEND MODULE_TEST_LINK arasdk)

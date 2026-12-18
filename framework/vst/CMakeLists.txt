@@ -107,12 +107,12 @@ if (MUSE_MODULE_VST_ARA)
     target_sources(muse_vst PRIVATE
         ara/araplugininfo.h
         ara/araplugininfo.cpp
-        # Step 4a, skeleton: declarations only (draft PR). TODO(FontDaw ARA 4a): add arahost.cpp,
-        # aradocumentcontroller.cpp and arahostinterfaces.cpp as each is written.
+        # Step 4a. TODO(FontDaw ARA 4a): add arahost.cpp and aradocumentcontroller.cpp as each is written.
         ara/iaradocumentmodel.h
         ara/arahost.h
         ara/aradocumentcontroller.h
         ara/arahostinterfaces.h
+        ara/arahostinterfaces.cpp
         ara/aramusicalcontext.h
         ara/aramusicalcontext.cpp
     )
