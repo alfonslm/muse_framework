@@ -61,16 +61,13 @@ std::vector<AraTempoEntry> araTempoEntries(const MusicalTimeMap& map, bool nudge
         entries.push_back({ time, 0.0 });
     }
 
-    bool havePrevious = false;
-    double previousQuarters = 0.0;
     for (const MusicalTimeMap::TempoPoint& point : clean.tempo) {
         double quarters = point.quarters;
-        if (nudgeStops && havePrevious && quarters == previousQuarters) {
-            quarters += NUDGE_QUARTERS;
+        // a stop: each further point at the same position goes 1/1024 after the entry before it
+        if (nudgeStops && !entries.empty() && quarters <= entries.back().quarterPosition) {
+            quarters = entries.back().quarterPosition + NUDGE_QUARTERS;
         }
         entries.push_back({ point.secs, quarters });
-        previousQuarters = point.quarters;
-        havePrevious = true;
     }
 
     // M3: the SDK takes the tempo after the last entry from the last two

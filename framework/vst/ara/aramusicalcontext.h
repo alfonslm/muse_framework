@@ -45,8 +45,9 @@ struct AraBarSignature {
 //! that point's bps (M3: the map moves on at the last point's bps, which may differ from the section
 //! before it). Two points at one quarter position stay as they are (a section of tempo 0) unless
 //! `nudgeStops` is set, which moves the second by 1/1024 of a quarter (fallback S4, for a validator
-//! that rejects them). A first point that is not at quarter 0 gets an entry at quarter 0, time 0, with
-//! the first section's tempo (logged). Tested against MusicalTimeMap::positionAt(), including a tempo
+//! that rejects them; a further point at the same position goes 1/1024 after the one before). A
+//! first point that is not at quarter 0 gets an entry at quarter 0 that continues the first point's
+//! tempo backwards (time = secs - quarters / bps), or time 0 if that would be negative (logged). Tested against MusicalTimeMap::positionAt(), including a tempo
 //! change at the last point.
 //! The input is sanitised on a copy first (MusicalTimeMap::sanitize(); points with bps <= 0 skipped),
 //! so a careless map cannot produce entries the SDK rejects.
