@@ -28,16 +28,13 @@ using namespace muse;
 using namespace muse::rcommand;
 using namespace muse::testflow;
 
-static const std::vector<CommandInfo> s_commandInfos = {
-    CommandInfo{
-        TESTFLOW_OPEN_SCRIPTS_COMMAND,
-        TranslatableString("testflow", "Show scripts"),
-        TranslatableString("testflow", "Show scripts…"),
-        InputSchema(),
-        Decoration(),
-        Availability::Internal
-    },
-};
+static const std::vector<CommandInfo>& s_commandInfos()
+{
+    static const std::vector<CommandInfo> infos = {
+        makeCommandInfo<OpenScriptsCommand>(),
+    };
+    return infos;
+}
 
 std::string TestflowCommandsRegister::moduleName() const
 {
@@ -48,8 +45,8 @@ const std::vector<muse::rcommand::Command>& TestflowCommandsRegister::commandLis
 {
     static std::vector<muse::rcommand::Command> commands;
     if (commands.empty()) {
-        commands.reserve(s_commandInfos.size());
-        for (const auto& info : s_commandInfos) {
+        commands.reserve(s_commandInfos().size());
+        for (const auto& info : s_commandInfos()) {
             commands.push_back(info.command);
         }
     }
@@ -58,5 +55,5 @@ const std::vector<muse::rcommand::Command>& TestflowCommandsRegister::commandLis
 
 const std::vector<CommandInfo>& TestflowCommandsRegister::commandInfoList() const
 {
-    return s_commandInfos;
+    return s_commandInfos();
 }

@@ -20,33 +20,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
- #include "audiocommandsregister.h"
+#include "audiocommandsregister.h"
 
- #include "../audiocommands.h"
-#include "rcommand/commandtypes.h"
+#include "../audiocommands.h"
 
 using namespace muse;
 using namespace muse::rcommand;
 using namespace muse::audio;
 
-static const std::vector<CommandInfo> s_commandInfos = {
-    CommandInfo{
-        AUDIO_DEV_USE_DRIVER_MODE_COMMAND,
-        TranslatableString::untranslatable("Use Driver Mode"),
-        TranslatableString::untranslatable("Use Driver Mode (developer mode)"),
-        InputSchema(),
-        Decoration(rcommand::Checkable::Yes),
-        Availability::Internal
-    },
-    CommandInfo{
-        AUDIO_DEV_USE_HYBRID_MODE_COMMAND,
-        TranslatableString::untranslatable("Use Hybrid Mode"),
-        TranslatableString::untranslatable("Use Hybrid Mode (developer mode)"),
-        InputSchema(),
-        Decoration(rcommand::Checkable::Yes),
-        Availability::Internal
-    },
-};
+static const std::vector<CommandInfo>& s_commandInfos()
+{
+    static const std::vector<CommandInfo> infos = {
+        makeCommandInfo<UseDriverModeCommand>(),
+        makeCommandInfo<UseHybridModeCommand>(),
+    };
+    return infos;
+}
 
 std::string AudioCommandsRegister::moduleName() const
 {
@@ -57,8 +46,8 @@ const std::vector<muse::rcommand::Command>& AudioCommandsRegister::commandList()
 {
     static std::vector<muse::rcommand::Command> commands;
     if (commands.empty()) {
-        commands.reserve(s_commandInfos.size());
-        for (const auto& info : s_commandInfos) {
+        commands.reserve(s_commandInfos().size());
+        for (const auto& info : s_commandInfos()) {
             commands.push_back(info.command);
         }
     }
@@ -67,5 +56,5 @@ const std::vector<muse::rcommand::Command>& AudioCommandsRegister::commandList()
 
 const std::vector<CommandInfo>& AudioCommandsRegister::commandInfoList() const
 {
-    return s_commandInfos;
+    return s_commandInfos();
 }
