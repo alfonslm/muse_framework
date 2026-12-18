@@ -170,6 +170,7 @@
 #cmakedefine MUSE_MODULE_VST 1
 #cmakedefine MUSE_MODULE_VST_TESTS 1
 #cmakedefine MUSE_MODULE_VST_API 1
+#cmakedefine MUSE_MODULE_VST_ARA 1
 
 #cmakedefine MUSE_MODULE_WORKSPACE 1
 #cmakedefine MUSE_MODULE_WORKSPACE_TESTS 1

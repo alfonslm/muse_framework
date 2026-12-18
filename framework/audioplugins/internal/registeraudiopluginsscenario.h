@@ -78,6 +78,7 @@ private:
     io::path_t scanResultFilePath(int64_t index) const;
     IAudioPluginMetaReaderPtr metaReader(const io::path_t& pluginPath) const;
     PluginType metaType(const io::path_t& pluginPath) const;
+    bool needsRereading(const std::vector<PluginMeta>& validatedMetas) const;
 
     Progress m_progress;
     std::atomic_bool m_aborted = false;

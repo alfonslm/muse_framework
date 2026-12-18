@@ -22,11 +22,18 @@
 
 #include "vstpluginmetareader.h"
 
+#include "muse_framework_config.h"
+
 #include "audio/common/audiotypes.h"
 
 #include "vsttypes.h"
 #include "vstpluginattrs.h"
 #include "vsterrors.h"
+
+#ifdef MUSE_MODULE_VST_ARA
+#include "../ara/arapluginattrs.h"
+#include "../ara/araplugininfo.h"
+#endif
 
 #include "log.h"
 
@@ -66,6 +73,11 @@ RetVal<PluginMetaList> VstPluginMetaReader::readMeta(const io::path_t& pluginPat
         meta.attributes.emplace(muse::audio::HAS_NATIVE_EDITOR_SUPPORT_ATTRIBUTE, u"true");
         meta.vendor = classInfo.vendor();
 
+#ifdef MUSE_MODULE_VST_ARA
+        ara::addAraAttributes(factory, meta);
+        meta.attributes[ara::ARA_CHECKED_ATTRIBUTE] = u"true";
+#endif
+
         result.emplace_back(std::move(meta));
         break;
     }
@@ -75,4 +87,15 @@ RetVal<PluginMetaList> VstPluginMetaReader::readMeta(const io::path_t& pluginPat
     }
 
     return RetVal<PluginMetaList>::make_ok(result);
+}
+
+bool VstPluginMetaReader::needsRereading(const PluginMeta& meta) const
+{
+#ifdef MUSE_MODULE_VST_ARA
+    // entries scanned by a build that did not look for ARA have no mark
+    return meta.attributes.find(ara::ARA_CHECKED_ATTRIBUTE) == meta.attributes.cend();
+#else
+    (void)meta;
+    return false;
+#endif
 }

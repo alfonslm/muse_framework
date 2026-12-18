@@ -35,6 +35,9 @@ public:
     virtual PluginType metaType() const = 0;
     virtual bool canReadMeta(const io::path_t& pluginPath) const = 0;
     virtual RetVal<PluginMetaList> readMeta(const io::path_t& pluginPath) const = 0;
+
+    //! A reader that learnt to read more than an earlier scan stored can ask for an entry to be read again
+    virtual bool needsRereading(const PluginMeta& meta) const { (void)meta; return false; }
 };
 
 using IAudioPluginMetaReaderPtr = std::shared_ptr<IAudioPluginMetaReader>;

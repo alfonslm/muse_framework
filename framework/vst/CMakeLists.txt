@@ -22,6 +22,10 @@ muse_create_module(muse_vst ALIAS muse::vst)
 
 add_subdirectory(sdk)
 
+if (MUSE_MODULE_VST_ARA)
+    add_subdirectory(ara/sdk)
+endif()
+
 target_sources(muse_vst PRIVATE
     ivstmodulesrepository.h
     ivstconfiguration.h
@@ -29,6 +33,7 @@ target_sources(muse_vst PRIVATE
     ivstplugininstance.h
     vsterrors.h
     vstpluginattrs.h
+    ara/arapluginattrs.h
     vsttypes.h
     vstcommands.h
     vstmodule.cpp
@@ -95,6 +100,13 @@ qt_add_resources(muse_vst muse_vst_keyswitch_resources
 )
 
 target_link_libraries(muse_vst PRIVATE vst3sdk)
+if (MUSE_MODULE_VST_ARA)
+    target_link_libraries(muse_vst PRIVATE arasdk)
+    target_sources(muse_vst PRIVATE
+        ara/araplugininfo.h
+        ara/araplugininfo.cpp
+    )
+endif()
 
 if (MUSE_QT_SUPPORT)
     target_link_libraries(muse_vst PRIVATE Qt::Qml Qt::Widgets)

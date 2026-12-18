@@ -61,6 +61,7 @@ endif()
 
 if (NOT MUSE_MODULE_VST)
     set(MUSE_MODULE_VST_QML OFF) # Stub does not have QML
+    set(MUSE_MODULE_VST_ARA OFF) # ARA plug-ins are VST3 plug-ins
 endif()
 
 if (MUSE_QT_SUPPORT)

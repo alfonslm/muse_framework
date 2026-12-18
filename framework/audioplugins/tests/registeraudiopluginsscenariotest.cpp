@@ -397,6 +397,59 @@ TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, ScanPlugins_FormerlyMissin
     EXPECT_TRUE(result.missingPluginPaths.empty());
 }
 
+TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, ScanPlugins_ReaderAsksForRereadingValidatedEntry)
+{
+    auto createPluginInfo = [](const io::path_t& path, AudioPluginState state) {
+        AudioPluginInfo info;
+        info.meta.id = io::completeBasename(path).toStdString();
+        info.meta.type = "VstPlugin";
+        info.path = path;
+        info.state = state;
+        return info;
+    };
+
+    // [GIVEN] A Validated, an Error and an untouched Validated entry
+    AudioPluginInfoList knownPlugins;
+    knownPlugins.push_back(createPluginInfo("/some/path/OLD.vst3", AudioPluginState::Validated));
+    knownPlugins.push_back(createPluginInfo("/some/path/BROKEN.vst3", AudioPluginState::Error));
+    knownPlugins.push_back(createPluginInfo("/some/path/CURRENT.vst3", AudioPluginState::Validated));
+    knownPlugins.back().meta.id = "current";
+
+    ON_CALL(*m_knownPlugins, pluginInfoList(_))
+    .WillByDefault(Return(knownPlugins));
+
+    // [GIVEN] The reader wants every entry read again, except the one named "current"
+    const auto metaReaderMock = std::dynamic_pointer_cast<AudioPluginMetaReaderMock>(m_metaReaders.front());
+    ASSERT_TRUE(metaReaderMock);
+    ON_CALL(*metaReaderMock, needsRereading(_))
+    .WillByDefault([](const PluginMeta& meta) {
+        return meta.id != "current";
+    });
+
+    paths_t foundPluginPaths {
+        "/some/path/OLD.vst3",
+        "/some/path/BROKEN.vst3",
+        "/some/path/CURRENT.vst3",
+    };
+
+    for (const IAudioPluginsScannerPtr& scanner : m_scanners) {
+        AudioPluginsScannerMock* mock = dynamic_cast<AudioPluginsScannerMock*>(scanner.get());
+        ASSERT_TRUE(mock);
+
+        ON_CALL(*mock, scanPlugins(_))
+        .WillByDefault(Return(foundPluginPaths));
+    }
+
+    // [WHEN] Scanning
+    const PluginScanResult result = m_scenario->scanPlugins();
+
+    // [THEN] Only the Validated entry the reader asked about is read again; an Error entry never is
+    EXPECT_TRUE(muse::contains(result.newPluginPaths, path_t("/some/path/OLD.vst3")));
+    EXPECT_FALSE(muse::contains(result.newPluginPaths, path_t("/some/path/BROKEN.vst3")));
+    EXPECT_FALSE(muse::contains(result.newPluginPaths, path_t("/some/path/CURRENT.vst3")));
+    EXPECT_TRUE(result.missingPluginPaths.empty());
+}
+
 TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, UpdatePluginsRegistry_MissingMultiPluginBinaryReportedOnceByPath)
 {
     auto createPluginInfo = [](const io::path_t& path, const PluginResourceId& id, AudioPluginState state) {
