@@ -268,14 +268,17 @@ bool AudioDriverController::selectOutputDevice(const AudioDeviceID& deviceId)
     spec.deviceId = deviceId;
     spec.callback = m_callback;
     spec.output = configuration()->desiredOutputSpec();
-    spec.output.samplesPerChannel = requestedBufferSize(); //! FontDaw (FD-282)
+    //! FontDaw (FD-282): the override, if set, replaces the saved size
+    if (m_bufferSizeOverride) {
+        spec.output.samplesPerChannel = *m_bufferSizeOverride;
+    }
 
     LOGI() << "Trying to change output device to " << spec;
 
     bool ok = reopenWithSpec(spec);
     if (!ok && m_bufferSizeOverride) {
         //! FontDaw (FD-282): the new device may refuse the override; try once at the saved size
-        spec.output.samplesPerChannel = configuration()->driverBufferSize();
+        spec.output.samplesPerChannel = savedBufferSize();
         LOGW() << "Failed to open with the buffer size override, retrying with " << spec;
         ok = reopenWithSpec(spec);
         if (ok) {
@@ -360,13 +363,11 @@ void AudioDriverController::handleOutputDeviceChange()
     m_audioDriver->close();
     bool ok = m_audioDriver->open(spec, nullptr);
     if (!ok && overrideApplied) {
-        //! FontDaw (FD-282): the device may refuse the override; retry once on the same device at the saved size
-        spec.output.samplesPerChannel = configuration()->driverBufferSize();
+        //! FontDaw (FD-282): the device may refuse the override; retry once on the same device at the saved
+        //! size. From here on the override is no longer in the spec, so it is dropped (and reported)
+        spec.output.samplesPerChannel = savedBufferSize();
         LOGW() << "Failed to reopen device with the buffer size override, retrying with " << spec;
         ok = m_audioDriver->open(spec, nullptr);
-    }
-    if (overrideApplied) {
-        //! FontDaw (FD-282): from here on the override is no longer in the spec
         dropBufferSizeOverride();
     }
     if (!ok) {
@@ -520,7 +521,7 @@ bool AudioDriverController::setBufferSizeOverride(std::optional<samples_t> sampl
     if (!spec.isValid()) {
         spec = m_lastValidSpec;
     }
-    spec.output.samplesPerChannel = samples ? *samples : configuration()->driverBufferSize();
+    spec.output.samplesPerChannel = samples ? *samples : savedBufferSize();
 
     LOGI() << "Trying to set the buffer size override: " << (samples ? std::to_string(*samples) : std::string("none"));
 
@@ -557,9 +558,10 @@ void AudioDriverController::dropBufferSizeOverride()
     m_bufferSizeOverrideDropped.notify();
 }
 
-samples_t AudioDriverController::requestedBufferSize() const
+//! FontDaw (FD-282): the size chosen in Preferences, as the rest of the controller reads it
+samples_t AudioDriverController::savedBufferSize() const
 {
-    return m_bufferSizeOverride ? *m_bufferSizeOverride : configuration()->driverBufferSize();
+    return configuration()->desiredOutputSpec().samplesPerChannel;
 }
 
 std::vector<sample_rate_t> AudioDriverController::availableOutputDeviceSampleRates() const
