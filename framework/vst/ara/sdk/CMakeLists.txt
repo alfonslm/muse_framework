@@ -19,7 +19,11 @@
 
 # The ARA SDK (Celemony, Apache-2.0): ARA_API (the C interface) and the host dispatch helpers of
 # ARA_Library, pinned to the commits of the releases/2.3.0 tags. Fetched by commit like other
-# pinned sources (see src/importexport/mnx); a commit ID fixes the content.
+# pinned sources (FontDaw: src/importexport/mnx); a full 40-character commit ID fixes the content,
+# never a tag. Fetch only: no submodules, and the SDK's own CMake projects are not used.
+#
+# Offline builds: point FETCHCONTENT_SOURCE_DIR_ARA_API and FETCHCONTENT_SOURCE_DIR_ARA_LIBRARY at
+# checkouts of those commits, or set FETCHCONTENT_FULLY_DISCONNECTED=ON once _deps/arasdk is filled.
 # The two repositories must sit side by side in folders named ARA_API and ARA_Library: their
 # headers include each other as "ARA_API/..." and "ARA_Library/...".
 
@@ -32,6 +36,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/Celemony/ARA_API.git
     GIT_TAG        65ec5c43b943a48cb5446f448a0492db6af8534b # releases/2.3.0
     SOURCE_DIR     ${ARA_SDK_DIR}/ARA_API
+    GIT_SUBMODULES ""
     SOURCE_SUBDIR  no-cmake-project # sources only: the SDK's own CMake projects are not used
 )
 FetchContent_Declare(
@@ -39,6 +44,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/Celemony/ARA_Library.git
     GIT_TAG        d18a6a5e489816316be84a9de0eaf7307bc1abe4 # releases/2.3.0
     SOURCE_DIR     ${ARA_SDK_DIR}/ARA_Library
+    GIT_SUBMODULES ""
     SOURCE_SUBDIR  no-cmake-project
 )
 

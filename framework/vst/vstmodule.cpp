@@ -43,6 +43,9 @@
 #include "internal/vstcommandsregister.h"
 #include "internal/vstcommandsstate.h"
 #include "internal/synth/keyswitchmapregistry.h"
+
+#include "log.h"
+#include "muse_framework_config.h"
 #include "internal/vsttrace.h"
 
 using namespace muse::vst;
@@ -101,6 +104,12 @@ void VSTModule::resolveImports()
 void VSTModule::onInit(const IApplication::RunMode& mode)
 {
     trace::start();
+
+#ifdef MUSE_MODULE_VST_ARA
+    LOGI() << "ARA host: built in (development build)";
+#else
+    LOGI() << "ARA host: not built in";
+#endif
 
     m_configuration->init();
     m_pluginModulesRepo->init();
