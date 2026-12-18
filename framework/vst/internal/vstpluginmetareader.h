@@ -32,6 +32,7 @@ public:
     audioplugins::PluginType metaType() const override;
     bool canReadMeta(const io::path_t& pluginPath) const override;
     RetVal<muse::audioplugins::PluginMetaList> readMeta(const io::path_t& pluginPath) const override;
+    bool needsRereading(const audioplugins::PluginMeta& meta) const override;
 };
 }
 

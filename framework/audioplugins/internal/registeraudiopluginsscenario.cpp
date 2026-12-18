@@ -139,6 +139,19 @@ Ret RegisterAudioPluginsScenario::markCrashedPluginsAsBroken()
     return loadGuard()->clearDanglingLoads();
 }
 
+bool RegisterAudioPluginsScenario::needsRereading(const std::vector<PluginMeta>& validatedMetas) const
+{
+    for (const PluginMeta& meta : validatedMetas) {
+        for (const IAudioPluginMetaReaderPtr& reader : metaReaderRegister()->readers()) {
+            if (reader->metaType() == meta.type && reader->needsRereading(meta)) {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) const
 {
     TRACEFUNC;
@@ -147,8 +160,12 @@ PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) c
 
     // one binary path can host several plugin ids (shell bundles)
     std::map<io::path_t, std::vector<AudioPluginState> > registered;
+    std::map<io::path_t, std::vector<PluginMeta> > validatedMetas;
     for (const auto& info : knownPluginsRegister()->pluginInfoList()) {
         registered[info.path].push_back(info.state);
+        if (info.state == AudioPluginState::Validated) {
+            validatedMetas[info.path].push_back(info.meta);
+        }
     }
 
     for (const auto& scanner : scannerRegister()->scanners()) {
@@ -179,6 +196,9 @@ PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) c
                 return state == AudioPluginState::Missing;
             });
             if (hasMissing) {
+                result.newPluginPaths.push_back(path);
+            } else if (needsRereading(validatedMetas[path])) {
+                // a reader that now reads more than the stored entries hold asks to read them again
                 result.newPluginPaths.push_back(path);
             }
             registered.erase(it);
