@@ -161,10 +161,12 @@ PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) c
     // one binary path can host several plugin ids (shell bundles)
     std::map<io::path_t, std::vector<AudioPluginState> > registered;
     std::map<io::path_t, std::vector<PluginMeta> > validatedMetas;
+    std::map<io::path_t, AudioPluginInfoList> validatedInfos;
     for (const auto& info : knownPluginsRegister()->pluginInfoList()) {
         registered[info.path].push_back(info.state);
         if (info.state == AudioPluginState::Validated) {
             validatedMetas[info.path].push_back(info.meta);
+            validatedInfos[info.path].push_back(info);
         }
     }
 
@@ -200,6 +202,8 @@ PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) c
             } else if (needsRereading(validatedMetas[path])) {
                 // a reader that now reads more than the stored entries hold asks to read them again
                 result.newPluginPaths.push_back(path);
+                // keep the old entries: a failed re-read must not cost a Validated plugin
+                result.rereadEntries[path] = validatedInfos[path];
             }
             registered.erase(it);
         }
@@ -238,6 +242,7 @@ Ret RegisterAudioPluginsScenario::updatePluginsRegistry()
     TRACEFUNC;
 
     PluginScanResult result = scanPlugins();
+    m_rereadEntries = result.rereadEntries;
 
     Ret ret = knownPluginsRegister()->setPluginsState(result.missingPluginPaths, AudioPluginState::Missing);
     if (!ret) {
@@ -246,6 +251,7 @@ Ret RegisterAudioPluginsScenario::updatePluginsRegistry()
     }
 
     ret = registerNewPlugins(result.newPluginPaths, /*validate*/ true);
+    m_rereadEntries.clear();
     if (!ret) {
         LOGE() << "Failed to register new plugins: " << ret.toString();
         return ret;
@@ -323,12 +329,42 @@ AudioPluginInfoList RegisterAudioPluginsScenario::scanResult(const io::path_t& p
         } else {
             LOGE() << "Could not read scan result for " << pluginPath.toStdString() << ": " << res.ret.toString();
         }
+        // an empty result of a re-read counts as a failure; for a new path it stays as it was
+        if (res.ret && res.val.empty() && m_rereadEntries.find(pluginPath) != m_rereadEntries.end()) {
+            fileSystem()->remove(resultFile);
+            return failedScanInfos(pluginPath, code);
+        }
     } else {
         LOGE() << "Could not register plugin: " << pluginPath.toStdString() << "\n error code: " << code;
     }
 
     fileSystem()->remove(resultFile);
-    return { makeFailedPluginInfo(pluginPath, code) };
+    return failedScanInfos(pluginPath, code);
+}
+
+AudioPluginInfoList RegisterAudioPluginsScenario::failedScanInfos(const io::path_t& pluginPath, int failCode) const
+{
+    const auto it = m_rereadEntries.find(pluginPath);
+    if (it == m_rereadEntries.end()) {
+        return { makeFailedPluginInfo(pluginPath, failCode) };
+    }
+
+    // The path was only read again because a reader learnt to read more. Keep what was Validated, and mark
+    // the entries so that the reader does not ask again on every start.
+    // Left open: if the app itself is killed during the re-read, the next start only sees the Discovered
+    // placeholder and treats the path as new.
+    LOGW() << "Re-reading plugin failed, keeping the validated entries: " << pluginPath.toStdString()
+           << ", code: " << failCode;
+
+    AudioPluginInfoList infos = it->second;
+    for (AudioPluginInfo& info : infos) {
+        for (const IAudioPluginMetaReaderPtr& reader : metaReaderRegister()->readers()) {
+            if (reader->metaType() == info.meta.type) {
+                reader->markRereadFailed(info.meta);
+            }
+        }
+    }
+    return infos;
 }
 
 static void appendPluginInfos(AudioPluginInfoList& destination, const AudioPluginInfoList& source)

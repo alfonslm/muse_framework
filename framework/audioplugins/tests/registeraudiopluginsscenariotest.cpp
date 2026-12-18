@@ -724,6 +724,101 @@ TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, FailedValidationRecordsErr
     EXPECT_TRUE(m_scenario->registerNewPlugins(paths, /*validate*/ true));
 }
 
+TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, UpdatePluginsRegistry_FailedRereadKeepsValidatedEntry)
+{
+    // [GIVEN] A Validated entry that its reader wants read again
+    const path_t pluginPath = "/some/path/OLD.vst3";
+
+    AudioPluginInfo oldEntry;
+    oldEntry.meta.id = "OLD";
+    oldEntry.meta.type = "VstPlugin";
+    oldEntry.path = pluginPath;
+    oldEntry.state = AudioPluginState::Validated;
+
+    ON_CALL(*m_knownPlugins, pluginInfoList(_))
+    .WillByDefault(Return(AudioPluginInfoList { oldEntry }));
+    ON_CALL(*m_knownPlugins, load())
+    .WillByDefault(Return(make_ok()));
+
+    const auto metaReaderMock = std::dynamic_pointer_cast<AudioPluginMetaReaderMock>(m_metaReaders.front());
+    ASSERT_TRUE(metaReaderMock);
+    ON_CALL(*metaReaderMock, needsRereading(_))
+    .WillByDefault(Return(true));
+
+    for (const IAudioPluginsScannerPtr& scanner : m_scanners) {
+        AudioPluginsScannerMock* mock = dynamic_cast<AudioPluginsScannerMock*>(scanner.get());
+        ASSERT_TRUE(mock);
+        ON_CALL(*mock, scanPlugins(_))
+        .WillByDefault(Return(paths_t { pluginPath }));
+    }
+
+    // [GIVEN] The child process of the re-read fails
+    EXPECT_CALL(*m_process, execute(m_appPath, expectedValidationArgs(pluginPath), _, _))
+    .WillOnce(Return(-7));
+
+    // [THEN] The reader marks the entry
+    EXPECT_CALL(*metaReaderMock, markRereadFailed(_))
+    .WillOnce([](PluginMeta& meta) {
+        meta.attributes[String(u"araChecked")] = u"failed";
+    });
+
+    // [THEN] The old entry is registered again, still Validated and marked, not an Error entry
+    AudioPluginInfo expected = oldEntry;
+    expected.meta.attributes[String(u"araChecked")] = u"failed";
+
+    EXPECT_CALL(*m_knownPlugins, registerPlugins(_))
+    .Times(AnyNumber())
+    .WillRepeatedly(Return(make_ok()));
+    EXPECT_CALL(*m_knownPlugins, registerPlugins(AudioPluginInfoList { expected }))
+    .WillOnce(Return(make_ok()));
+
+    // [WHEN] Updating the registry
+    EXPECT_TRUE(m_scenario->updatePluginsRegistry());
+}
+
+TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, UpdatePluginsRegistry_FailedValidationOfNewPathStillRecordsError)
+{
+    // [GIVEN] A path no one has seen before, whose child process fails
+    const path_t pluginPath = "/some/path/NEW.vst3";
+
+    ON_CALL(*m_knownPlugins, pluginInfoList(_))
+    .WillByDefault(Return(AudioPluginInfoList {}));
+    ON_CALL(*m_knownPlugins, load())
+    .WillByDefault(Return(make_ok()));
+
+    for (const IAudioPluginsScannerPtr& scanner : m_scanners) {
+        AudioPluginsScannerMock* mock = dynamic_cast<AudioPluginsScannerMock*>(scanner.get());
+        ASSERT_TRUE(mock);
+        ON_CALL(*mock, scanPlugins(_))
+        .WillByDefault(Return(paths_t { pluginPath }));
+    }
+
+    EXPECT_CALL(*m_process, execute(m_appPath, expectedValidationArgs(pluginPath), _, _))
+    .WillOnce(Return(-7));
+
+    const auto metaReaderMock = std::dynamic_pointer_cast<AudioPluginMetaReaderMock>(m_metaReaders.front());
+    ASSERT_TRUE(metaReaderMock);
+    EXPECT_CALL(*metaReaderMock, markRereadFailed(_))
+    .Times(0);
+
+    // [THEN] An Error entry, as before
+    AudioPluginInfo expectedError;
+    expectedError.meta.id = "NEW";
+    expectedError.meta.type = "VstPlugin";
+    expectedError.path = pluginPath;
+    expectedError.state = AudioPluginState::Error;
+    expectedError.errorCode = -7;
+
+    EXPECT_CALL(*m_knownPlugins, registerPlugins(_))
+    .Times(AnyNumber())
+    .WillRepeatedly(Return(make_ok()));
+    EXPECT_CALL(*m_knownPlugins, registerPlugins(AudioPluginInfoList { expectedError }))
+    .WillOnce(Return(make_ok()));
+
+    // [WHEN] Updating the registry
+    EXPECT_TRUE(m_scenario->updatePluginsRegistry());
+}
+
 TEST_F(AudioPlugins_RegisterAudioPluginsScenarioTest, MarkCrashedPluginsAsBroken)
 {
     // [GIVEN] Two validated plugins; loading the first one crashed the

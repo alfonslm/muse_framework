@@ -23,6 +23,7 @@
 #pragma once
 
 #include <atomic>
+#include <map>
 
 #include "global/modularity/ioc.h"
 #include "global/iprocess.h"
@@ -74,11 +75,15 @@ private:
     void processPluginsRegistration(const io::paths_t& pluginPaths);
     AudioPluginInfoList scanResult(const io::path_t& pluginPath, const io::path_t& resultFile, int code) const;
     RetVal<AudioPluginInfoList> validatePluginInfo(const io::path_t& pluginPath) const;
+    AudioPluginInfoList failedScanInfos(const io::path_t& pluginPath, int failCode) const;
     AudioPluginInfo makeFailedPluginInfo(const io::path_t& pluginPath, int failCode) const;
     io::path_t scanResultFilePath(int64_t index) const;
     IAudioPluginMetaReaderPtr metaReader(const io::path_t& pluginPath) const;
     PluginType metaType(const io::path_t& pluginPath) const;
     bool needsRereading(const std::vector<PluginMeta>& validatedMetas) const;
+
+    // set by updatePluginsRegistry() for the duration of the registration, see PluginScanResult::rereadEntries
+    std::map<io::path_t, AudioPluginInfoList> m_rereadEntries;
 
     Progress m_progress;
     std::atomic_bool m_aborted = false;

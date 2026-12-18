@@ -33,6 +33,7 @@ public:
     bool canReadMeta(const io::path_t& pluginPath) const override;
     RetVal<muse::audioplugins::PluginMetaList> readMeta(const io::path_t& pluginPath) const override;
     bool needsRereading(const audioplugins::PluginMeta& meta) const override;
+    void markRereadFailed(audioplugins::PluginMeta& meta) const override;
 };
 }
 
