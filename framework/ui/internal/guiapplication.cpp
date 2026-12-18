@@ -211,17 +211,22 @@ bool GuiApplication::loadMainWindow(const muse::modularity::ContextPtr& ctxId)
     //! and while start-up settles. Before it is shown only an unusable window is placed; a usable
     //! one, e.g. the default size at a first start, is left to the platform's placement.
     //! The app shows the window itself once its start page is ready (upstream's 1e28bdd76), so the
-    //! checks after the show run when it first becomes visible
-    WindowPlacement::ensureOnScreen(window, true /*onlyIfUnusable*/);
-    auto firstShow = std::make_shared<QMetaObject::Connection>();
-    *firstShow = QObject::connect(window, &QWindow::visibleChanged, window, [window, firstShow](bool visible) {
-        if (!visible) {
-            return;
-        }
-        QObject::disconnect(*firstShow);
+    //! checks after the show run when it first becomes visible (at once if it is visible already)
+    if (window->isVisible()) {
         WindowPlacement::ensureOnScreen(window);
         WindowPlacement::watch(window);
-    });
+    } else {
+        WindowPlacement::ensureOnScreen(window, true /*onlyIfUnusable*/);
+        auto firstShow = std::make_shared<QMetaObject::Connection>();
+        *firstShow = QObject::connect(window, &QWindow::visibleChanged, window, [window, firstShow](bool visible) {
+            if (!visible) {
+                return;
+            }
+            QObject::disconnect(*firstShow);
+            WindowPlacement::ensureOnScreen(window);
+            WindowPlacement::watch(window);
+        });
+    }
     m_windows[ctxId->id] = window;
 
     return true;
