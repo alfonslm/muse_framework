@@ -60,3 +60,24 @@ TEST(Audio_AlignmentBufferTests, Process)
         }
     }
 }
+
+//! FontDaw (FD-282): clear() drops what was written and keeps the capacity
+TEST(Audio_AlignmentBufferTests, Clear_DropsContent_KeepsCapacity)
+{
+    AlignmentBuffer buf(8);
+    const float data[4] = { 1.f, 2.f, 3.f, 4.f };
+    EXPECT_TRUE(buf.write(data, 4));
+    EXPECT_EQ(buf.availableRead(), 4u);
+
+    buf.clear();
+    EXPECT_EQ(buf.availableRead(), 0u);
+    EXPECT_EQ(buf.availableWrite(), 8u);
+    EXPECT_EQ(buf.capacity(), 8u);
+
+    const float more[2] = { 5.f, 6.f };
+    EXPECT_TRUE(buf.write(more, 2));
+    float out[2] = { 0.f, 0.f };
+    EXPECT_TRUE(buf.read(out, 2));
+    EXPECT_EQ(out[0], 5.f);
+    EXPECT_EQ(out[1], 6.f);
+}

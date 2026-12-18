@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iaudiodriver.h"
 
 #include "modularity/imoduleinterface.h"
@@ -58,6 +60,15 @@ public:
     virtual std::vector<samples_t> availableOutputDeviceBufferSizes() const = 0;
     virtual void changeBufferSize(samples_t samples) = 0;
     virtual async::Notification outputDeviceBufferSizeChanged() const = 0;
+
+    //! FontDaw (FD-282): a buffer size used for every open while it is set, and never saved.
+    //! std::nullopt clears it and reopens at the saved size. Returns false when the device refused;
+    //! the driver is then back at the spec it had, and the previous override is kept.
+    virtual bool setBufferSizeOverride(std::optional<samples_t> samples) = 0;
+    virtual std::optional<samples_t> bufferSizeOverride() const = 0;
+    //! FontDaw (FD-282): the controller dropped the override itself (a device refused it, or a fallback
+    //! to the default driver), so the app can work out its request again
+    virtual async::Notification bufferSizeOverrideDropped() const = 0;
 
     virtual std::vector<sample_rate_t> availableOutputDeviceSampleRates() const = 0;
     virtual void changeSampleRate(sample_rate_t sampleRate) = 0;

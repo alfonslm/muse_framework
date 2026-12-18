@@ -54,6 +54,11 @@ public:
     void changeBufferSize(samples_t samples)  override;
     async::Notification outputDeviceBufferSizeChanged() const override;
 
+    //! FontDaw (FD-282)
+    bool setBufferSizeOverride(std::optional<samples_t> samples) override;
+    std::optional<samples_t> bufferSizeOverride() const override;
+    async::Notification bufferSizeOverrideDropped() const override;
+
     std::vector<sample_rate_t> availableOutputDeviceSampleRates() const override;
     void changeSampleRate(sample_rate_t sampleRate)  override;
     async::Notification outputDeviceSampleRateChanged() const override;

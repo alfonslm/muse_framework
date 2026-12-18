@@ -109,6 +109,22 @@ async::Notification AudioDriverControllerStub::outputDeviceBufferSizeChanged() c
     return async::Notification();
 }
 
+//! FontDaw (FD-282)
+bool AudioDriverControllerStub::setBufferSizeOverride(std::optional<samples_t>)
+{
+    return true;
+}
+
+std::optional<samples_t> AudioDriverControllerStub::bufferSizeOverride() const
+{
+    return std::nullopt;
+}
+
+async::Notification AudioDriverControllerStub::bufferSizeOverrideDropped() const
+{
+    return async::Notification();
+}
+
 std::vector<sample_rate_t> AudioDriverControllerStub::availableOutputDeviceSampleRates() const
 {
     return {};

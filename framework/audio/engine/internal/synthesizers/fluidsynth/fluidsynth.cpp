@@ -281,6 +281,14 @@ void FluidSynth::setOutputSpec(const OutputSpec& spec)
         return;
     }
 
+    //! FontDaw (FD-282, round 1 should 2): FluidSynth renders blocks of any length, so a new buffer size
+    //! alone does not recreate the synth and reload its SoundFonts
+    if (m_fluid->synth && m_outputSpec.sampleRate == spec.sampleRate
+        && m_outputSpec.audioChannelCount == spec.audioChannelCount) {
+        m_outputSpec = spec;
+        return;
+    }
+
     m_outputSpec = spec;
 
     if (m_fluid->settings) {
