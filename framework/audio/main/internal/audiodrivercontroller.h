@@ -73,7 +73,7 @@ public:
     //! FontDaw (FD-282)
     bool setBufferSizeOverride(std::optional<samples_t> samples) override;
     std::optional<samples_t> bufferSizeOverride() const override;
-    async::Notification bufferSizeOverrideDropped() const override;
+    async::Channel<BufferSizeOverrideDropReason> bufferSizeOverrideDropped() const override;
 
     std::vector<sample_rate_t> availableOutputDeviceSampleRates() const override;
     void changeSampleRate(sample_rate_t sampleRate) override;
@@ -91,7 +91,7 @@ private:
     AudioDeviceID fallbackOutputDevice() const; // FontDaw (FD-230)
     bool isOutputDeviceAvailable(const AudioDeviceID& deviceId) const; // FontDaw (FD-230)
     void updateOutputSpec();
-    void dropBufferSizeOverride(); // FontDaw (FD-282)
+    void dropBufferSizeOverride(BufferSizeOverrideDropReason reason); // FontDaw (FD-282)
     samples_t savedBufferSize() const; // FontDaw (FD-282)
 
     IAudioDriver::Callback m_callback;
@@ -109,7 +109,9 @@ private:
 
     //! FontDaw (FD-282): used for every open while set, never saved
     std::optional<samples_t> m_bufferSizeOverride;
-    async::Notification m_bufferSizeOverrideDropped;
+    async::Channel<BufferSizeOverrideDropReason> m_bufferSizeOverrideDropped;
+    //! FontDaw (FD-282): the override was cleared while the driver was closed; the next reopen uses the saved size
+    bool m_restoreSavedSizeOnReopen = false;
 
     //! FontDaw (FD-242): the driver in use, which differs from the saved one while the app runs on a
     //! fallback driver. Empty until a driver was opened.

@@ -29,6 +29,13 @@
 #include "modularity/imoduleinterface.h"
 
 namespace muse::audio {
+//! FontDaw (FD-282): why the controller dropped the buffer size override itself
+enum class BufferSizeOverrideDropReason {
+    Refused,        // the device refused the override and runs at the saved size
+    DeviceFallback, // the device was lost or a fallback device/driver was opened at another size
+    DriverChanged   // the user chose another audio driver (opened at the default spec)
+};
+
 class IAudioDriverController : MODULE_GLOBAL_INTERFACE
 {
     INTERFACE_ID(IAudioDriverController)
@@ -64,11 +71,14 @@ public:
     //! FontDaw (FD-282): a buffer size used for every open while it is set, and never saved.
     //! std::nullopt clears it and reopens at the saved size. Returns false when the device refused;
     //! the driver is then back at the spec it had, and the previous override is kept.
+    //! If the restore also fails, the driver is left closed until the next device-list change (as for
+    //! any reopen). 0 is refused (returns false).
     virtual bool setBufferSizeOverride(std::optional<samples_t> samples) = 0;
     virtual std::optional<samples_t> bufferSizeOverride() const = 0;
-    //! FontDaw (FD-282): the controller dropped the override itself (a device refused it, or a fallback
-    //! to the default driver), so the app can work out its request again
-    virtual async::Notification bufferSizeOverrideDropped() const = 0;
+    //! FontDaw (FD-282): the controller dropped the override itself; delivered on the main thread's
+    //! message queue, after the reopen that caused it has finished and the controller's state
+    //! (driver, device, spec) is settled
+    virtual async::Channel<BufferSizeOverrideDropReason> bufferSizeOverrideDropped() const = 0;
 
     virtual std::vector<sample_rate_t> availableOutputDeviceSampleRates() const = 0;
     virtual void changeSampleRate(sample_rate_t sampleRate) = 0;
