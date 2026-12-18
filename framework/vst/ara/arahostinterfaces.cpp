@@ -84,10 +84,11 @@ ARA::ARAContentGrade AraContentAccessController::getMusicalContextContentGrade(A
 {
     // SDK: "Approved" is data the user has specifically approved as fully correct, "Adjusted" data
     // the user has reviewed or edited, "Detected" automatic detection. The tempo and bar structure is
-    // the user's own score, not a guess of the host, and the plug-in must follow it and not re-detect
-    // it, so it is Approved.
+    // the user's own score, not a guess of the host: entered and edited by the user, which the SDK
+    // calls the typical state in the regular studio workflow, so Adjusted. Approved is kept for content
+    // a user signed off as fully correct (e.g. for a content library).
     if (isMusicalContextContentAvailable(musicalContextHostRef, type)) {
-        return ARA::kARAContentGradeApproved;
+        return ARA::kARAContentGradeAdjusted;
     }
     return ARA::kARAContentGradeInitial;
 }

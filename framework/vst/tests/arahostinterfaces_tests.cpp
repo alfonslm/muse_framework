@@ -76,8 +76,8 @@ TEST_F(Vst_AraHostInterfacesTests, ContentAvailabilityAndGrade)
 {
     EXPECT_TRUE(m_access.isMusicalContextContentAvailable(contextRef(), ARA::kARAContentTypeTempoEntries));
     EXPECT_TRUE(m_access.isMusicalContextContentAvailable(contextRef(), ARA::kARAContentTypeBarSignatures));
-    EXPECT_EQ(m_access.getMusicalContextContentGrade(contextRef(), ARA::kARAContentTypeTempoEntries), ARA::kARAContentGradeApproved);
-    EXPECT_EQ(m_access.getMusicalContextContentGrade(contextRef(), ARA::kARAContentTypeBarSignatures), ARA::kARAContentGradeApproved);
+    EXPECT_EQ(m_access.getMusicalContextContentGrade(contextRef(), ARA::kARAContentTypeTempoEntries), ARA::kARAContentGradeAdjusted);
+    EXPECT_EQ(m_access.getMusicalContextContentGrade(contextRef(), ARA::kARAContentTypeBarSignatures), ARA::kARAContentGradeAdjusted);
 
     EXPECT_FALSE(m_access.isMusicalContextContentAvailable(contextRef(), ARA::kARAContentTypeNotes));
     EXPECT_EQ(m_access.getMusicalContextContentGrade(contextRef(), ARA::kARAContentTypeNotes), ARA::kARAContentGradeInitial);
