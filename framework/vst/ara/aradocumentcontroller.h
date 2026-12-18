@@ -20,8 +20,13 @@
  */
 #pragma once
 
+#include <map>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
+
+class QTimer;
 
 #include "audio/common/audiotypes.h"
 
@@ -43,17 +48,25 @@ class AraDocumentController
 {
 public:
     //! `factory` comes from the bound component's IPlugInEntryPoint::getFactory() (S7)
-    AraDocumentController(const AraDocumentId& documentId, const PluginModulePtr& module, const ARA::ARAFactory* factory);
+    //! `poster` is owned by the ARA host and outlives the controller; `module` may be null in tests
+    AraDocumentController(const AraDocumentId& documentId, const PluginModulePtr& module, const ARA::ARAFactory* factory,
+                          AraMainThreadPoster& poster);
     ~AraDocumentController();
 
-    // TODO(FontDaw ARA 4a): create the controller with the host instance (the five interfaces of
-    // arahostinterfaces.h), then one edit cycle: document properties, the musical context with the
-    // map's snapshot, the region sequences of araTracks(). Starts the notifyModelUpdates() timer (S6).
+    //! Creates the SDK's document controller with the host instance (the five interfaces of
+    //! arahostinterfaces.h), then one edit cycle: the musical context with the map's snapshot (set on
+    //! the content access controller first, so the plug-in can read it at once) and one region
+    //! sequence per araTracks() entry. Starts the notifyModelUpdates() timer (S6). `model` must outlive
+    //! the controller. False (logged) when the factory fails to create the controller.
     bool create(const IAraDocumentModel& model);
 
     //! A new map or new tracks: one edit cycle (beginEditing, update, endEditing), coalesced to one
-    //! update per main-loop turn (M10)
+    //! update per main-loop turn (M10): the flush is posted through the poster once, however many
+    //! updates come before it runs
     void update(const IAraDocumentModel& model);
+
+    //! The flush that update() posts; public for tests. Does nothing when nothing is pending.
+    void flushPendingUpdate();
 
     //! SDK: must be called periodically whenever not editing; model update callbacks arrive only inside
     //! it (S6). A main-thread timer per controller, never inside an edit cycle.
@@ -73,10 +86,25 @@ public:
     bool canBeDestroyed() const;
 
 private:
+    //! One region sequence of the document. Its address is the host ref.
+    struct Sequence {
+        ARA::ARARegionSequenceRef ref = nullptr;
+        std::string name;
+        std::optional<uint32_t> color;
+        int orderIndex = 0;
+    };
+
+    void createSequence(const AraTrackInfo& track, int orderIndex);
+    void updateSequence(Sequence& sequence, const AraTrackInfo& track, int orderIndex);
+    void destroyAllGraphObjects();
+
     AraDocumentId m_documentId;
     PluginModulePtr m_module;
     const ARA::ARAFactory* m_factory = nullptr;
+    AraMainThreadPoster& m_poster;
     bool m_documentClosed = false;
+
+    const IAraDocumentModel* m_model = nullptr;
 
     std::unique_ptr<AraContentAccessController> m_contentAccess;
     std::unique_ptr<AraPlaybackController> m_playback;
@@ -84,9 +112,26 @@ private:
     std::unique_ptr<AraArchivingController> m_archiving;
     std::unique_ptr<AraAudioAccessController> m_audioAccess;
 
-    // TODO(FontDaw ARA 4a): the SDK's DocumentController, the musical context ref, the region
-    // sequence refs by track id, the bound components with their plug-in extension instances, the
-    // notifyModelUpdates() timer
+    //! The SDK's wrapper and the instance it was created from; the host instance must stay valid until
+    //! the controller is destroyed
+    std::unique_ptr<ARA::Host::DocumentControllerHostInstance> m_hostInstance;
+    std::unique_ptr<ARA::Host::DocumentController> m_controller;
+
+    ARA::ARAMusicalContextRef m_musicalContext = nullptr;
+    //! Its address is the musical context's host ref
+    int m_musicalContextToken = 0;
+    std::shared_ptr<const muse::audio::MusicalTimeMap> m_map;
+    std::map<muse::audio::TrackId, std::unique_ptr<Sequence> > m_sequences;
+
+    //! The bound components (not owned) with their plug-in extension instances
+    std::map<Steinberg::Vst::IComponent*, const ARA::ARAPlugInExtensionInstance*> m_bound;
+
+    std::unique_ptr<QTimer> m_notifyTimer;
+    bool m_editing = false;
+    bool m_dirty = false;
+    bool m_flushPending = false;
+    //! Posted flushes hold it weakly: they do nothing once the controller is gone
+    std::shared_ptr<int> m_alive = std::make_shared<int>(0);
 };
 using AraDocumentControllerPtr = std::shared_ptr<AraDocumentController>;
 }

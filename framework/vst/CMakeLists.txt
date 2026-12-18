@@ -107,10 +107,11 @@ if (MUSE_MODULE_VST_ARA)
     target_sources(muse_vst PRIVATE
         ara/araplugininfo.h
         ara/araplugininfo.cpp
-        # Step 4a. TODO(FontDaw ARA 4a): add arahost.cpp and aradocumentcontroller.cpp as each is written.
+        # Step 4a. TODO(FontDaw ARA 4a): add arahost.cpp when it is written.
         ara/iaradocumentmodel.h
         ara/arahost.h
         ara/aradocumentcontroller.h
+        ara/aradocumentcontroller.cpp
         ara/arahostinterfaces.h
         ara/arahostinterfaces.cpp
         ara/aramusicalcontext.h
