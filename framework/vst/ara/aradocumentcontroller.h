@@ -58,12 +58,12 @@ public:
     //! the content access controller first, so the plug-in can read it at once) and one region
     //! sequence per araTracks() entry. Starts the notifyModelUpdates() timer (S6). `model` must outlive
     //! the controller. False (logged) when the factory fails to create the controller.
-    bool create(const IAraDocumentModel& model);
+    bool create(IAraDocumentModel& model);
 
     //! A new map or new tracks: one edit cycle (beginEditing, update, endEditing), coalesced to one
     //! update per main-loop turn (M10): the flush is posted through the poster once, however many
     //! updates come before it runs
-    void update(const IAraDocumentModel& model);
+    void update(IAraDocumentModel& model);
 
     //! The flush that update() posts; public for tests. Does nothing when nothing is pending.
     void flushPendingUpdate();
@@ -104,7 +104,7 @@ private:
     AraMainThreadPoster& m_poster;
     bool m_documentClosed = false;
 
-    const IAraDocumentModel* m_model = nullptr;
+    IAraDocumentModel* m_model = nullptr;
 
     std::unique_ptr<AraContentAccessController> m_contentAccess;
     std::unique_ptr<AraPlaybackController> m_playback;

@@ -73,7 +73,7 @@ AraDocumentController::~AraDocumentController()
     // the host instance and its interfaces go after the controller; the module (declared first) last
 }
 
-bool AraDocumentController::create(const IAraDocumentModel& model)
+bool AraDocumentController::create(IAraDocumentModel& model)
 {
     if (m_controller) {
         return true;
@@ -240,7 +240,7 @@ void AraDocumentController::destroyAllGraphObjects()
     m_controller->endEditing();
 }
 
-void AraDocumentController::update(const IAraDocumentModel& model)
+void AraDocumentController::update(IAraDocumentModel& model)
 {
     m_model = &model;
     m_dirty = true;
