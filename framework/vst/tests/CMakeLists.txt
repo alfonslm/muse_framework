@@ -30,4 +30,9 @@ set(MODULE_TEST_INCLUDE ${CMAKE_CURRENT_LIST_DIR}/..)
 
 set(MODULE_TEST_LINK muse_vst vst3sdk muse_uicomponents muse_ui muse_audio_engine)
 
+if (MUSE_MODULE_VST_ARA)
+    list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arasdk_tests.cpp)
+    list(APPEND MODULE_TEST_LINK arasdk)
+endif()
+
 include(SetupGTest)
