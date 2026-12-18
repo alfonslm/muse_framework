@@ -44,18 +44,24 @@ struct AraBindContext {
     bool isCopy = false;
 };
 
-//! Called exactly once with the outcome, on main. VstPluginInstance routes it through its own
-//! Async::call(this, ...), so it is dropped when the instance is gone (M1); load() goes on from there.
-//! The instance keeps the outcome and reports it (bound or plain), so a timeout is never silent (S2).
+//! Called at most once with the outcome, on main. It never captures the bare instance (N1 of the 4a
+//! check, round 2): the instance may be destroyed on the engine thread while the bind waits, before
+//! its deferred release reaches main. VstPluginInstance builds it around a std::weak_ptr to itself
+//! (the instance is made with make_shared; weak_from_this), locks it on main, and does nothing when it
+//! has expired; otherwise load() goes on from there. The instance keeps the outcome and reports it
+//! (bound or plain), so a timeout is never silent (S2).
 using AraBindDone = std::function<void (bool bound)>;
 
 //! Binds the component that `init()` has just initialised, or decides that it stays plain. It may
-//! wait (for the track's document, at most 2 seconds from this call, S2) but never blocks.
+//! wait (for the track's document, at most 2 seconds from this call, S2) but never blocks. load()
+//! calls it only for context.araMode && !context.isCopy (S-b): every other instance keeps the
+//! synchronous load() it has today. The hook takes the plug-in module from
+//! IVstModulesRepository::pluginModule(resourceId) at the call.
 using AraBindHook = std::function<void (const AraBindContext& context, const PluginComponentPtr& component,
                                          const AraBindDone& done)>;
 
 //! The instance's component is about to be terminated (VstPluginInstance::releaseResources(), main,
-//! after setActive(false) and before the provider is reset). Cancels a pending bind for it, or
+//! after setActive(false) and before the provider is reset; called only when a component exists). Cancels a pending bind for it, or
 //! unbinds a bound one; a no-op for a component the ARA layer never saw (M1).
 using AraReleaseHook = std::function<void (const PluginComponentPtr& component)>;
 }

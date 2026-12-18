@@ -56,7 +56,9 @@ private:
     //! closed, means plain. Then the live factory from the component's IPlugInEntryPoint (S7), its API
     //! generation range checked, ARA initialised for it, the controller found or created, bind. One bind
     //! per life: a timeout or a failed bind leaves the instance plain, with a log and a trace line why.
-    //! O1: initialisation and binding run inside the scanner's load guard.
+    //! The module comes from IVstModulesRepository::pluginModule(resourceId). An insert on an aux track
+    //! (isAuxTrack) is bound but logged as plain in an export copy (S4). O1: initialisation and binding
+    //! run inside the scanner's load guard.
     void bindOrPlain(const AraBindContext& context, const PluginComponentPtr& component, const AraBindDone& done);
 
     //! The release hook (M1): cancels a pending bind for the component (its `done` is dropped), or

@@ -71,6 +71,10 @@ public:
     //! A track of any kind (instrument, aux, audio track of the arrangement) became known on main
     virtual async::Channel<muse::audio::TrackId> trackAnnounced() const = 0;
 
+    //! An aux track: the mixer offers no ARA mode there in 4a (S4), so an aux insert that carries the
+    //! mark anyway (an edited or foreign file) is bound live, and logged at bind as plain in an export
+    virtual bool isAuxTrack(muse::audio::TrackId trackId) const = 0;
+
     //! The document's musical map: the same map plain VST3 plug-ins are told about (M9). A new snapshot
     //! replaces the old one; it is never changed in place.
     virtual std::shared_ptr<const muse::audio::MusicalTimeMap> musicalTimeMap(const AraDocumentId& documentId) const = 0;

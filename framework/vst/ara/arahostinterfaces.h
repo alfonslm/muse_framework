@@ -52,9 +52,11 @@ public:
 class AraPlaybackController : public ARA::Host::PlaybackControllerInterface
 {
     // TODO(FontDaw ARA 4a): requestStartPlayback, requestStopPlayback, requestSetPlaybackPosition,
-    // requestSetCycleRange, requestEnableCycle. Each is posted to main with a mechanism that is safe
-    // from a foreign thread, and guarded against the controller being destroyed before delivery (a
-    // weak reference checked on main); then IAraDocumentModel::request...(documentId, ...).
+    // requestSetCycleRange, requestEnableCycle. Each is posted to main with QMetaObject::invokeMethod
+    // (Qt::QueuedConnection) on a QObject that lives on main, which is safe from any thread; not
+    // async::Async, whose per-thread queues are created for each calling thread and never freed. It is
+    // guarded against the controller being destroyed before delivery (a weak reference checked on
+    // main); then IAraDocumentModel::request...(documentId, ...).
 };
 
 //! Progress and "content changed": to the log in 4a, to the UI later. SDK: called only from inside

@@ -48,6 +48,8 @@ struct AraBarSignature {
 //! that rejects them). A first point that is not at quarter 0 gets an entry at quarter 0, time 0, with
 //! the first section's tempo (logged). Tested against MusicalTimeMap::positionAt(), including a tempo
 //! change at the last point.
+//! The input is sanitised on a copy first (MusicalTimeMap::sanitize(); points with bps <= 0 skipped),
+//! so a careless map cannot produce entries the SDK rejects.
 std::vector<AraTempoEntry> araTempoEntries(const muse::audio::MusicalTimeMap& map, bool nudgeStops = false);
 
 //! SDK: the first signature is bar 1; two signatures lie a whole number of the earlier bar's length
