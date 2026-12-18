@@ -25,6 +25,7 @@
 
 #include "keyswitchmapregistry.h"
 #include "../vstprocesscontext.h"
+#include "../vstpluginstate.h"
 
 #include "log.h"
 
@@ -83,7 +84,9 @@ void VstSynthesiser::init(const OutputSpec& spec)
         m_pluginPtr->loadingCompleted().onNotify(this, onPluginLoaded);
     }
 
-    m_pluginPtr->pluginSettingsChanged().onReceive(this, [this](const muse::audio::AudioUnitConfig& newConfig) {
+    m_pluginPtr->pluginSettingsChanged().onReceive(this, [this](const muse::audio::AudioUnitConfig& pluginState) {
+        //! NOTE The plug-in reports only its own state; the other keys belong to the host and stay
+        const muse::audio::AudioUnitConfig newConfig = withPluginState(m_params.configuration, pluginState);
         if (m_params.configuration == newConfig) {
             return;
         }

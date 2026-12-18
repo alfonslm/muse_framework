@@ -23,10 +23,11 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/vsttrace_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstprocesscontext_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstaudioclient_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/vstpluginstate_tests.cpp
 )
 
 set(MODULE_TEST_INCLUDE ${CMAKE_CURRENT_LIST_DIR}/..)
 
-set(MODULE_TEST_LINK muse_vst vst3sdk)
+set(MODULE_TEST_LINK muse_vst vst3sdk muse_uicomponents muse_ui muse_audio_engine)
 
 include(SetupGTest)
