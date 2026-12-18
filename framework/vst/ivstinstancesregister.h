@@ -21,10 +21,13 @@
  */
 #pragma once
 
+#include <optional>
+
 #include "modularity/imoduleinterface.h"
 #include "audio/common/audiotypes.h"
 
 #include "vsttypes.h"
+#include "ara/arabindhook.h"
 
 namespace muse::vst {
 class IVstInstancesRegister : MODULE_GLOBAL_INTERFACE
@@ -39,7 +42,8 @@ public:
 
     virtual IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                           const muse::audio::TrackId trackId,
-                                                          const muse::audio::AudioFxChainOrder chainOrder) = 0;
+                                                          const muse::audio::AudioFxChainOrder chainOrder,
+                                                          const std::optional<ara::AraBindContext>& araContext = std::nullopt) = 0;
 
     virtual IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                 const muse::audio::AudioFxChainOrder chainOrder) = 0;

@@ -44,14 +44,17 @@ IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterInstrPlugin(const Aud
     return instance;
 }
 
-// TODO(FontDaw ARA 4a): take an AraBindContext (from VstFxResolver::createTrackFx) and give it to the
-// instance before load(), so the bind hook knows where it sits (M7). makeAndRegisterMasterFxPlugin and
-// the instrument path give no context, so those instances are never bound in step 4 (S3).
 IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                     const muse::audio::TrackId trackId,
-                                                                    const muse::audio::AudioFxChainOrder chainOrder)
+                                                                    const muse::audio::AudioFxChainOrder chainOrder,
+                                                                    const std::optional<ara::AraBindContext>& araContext)
 {
     std::shared_ptr<VstPluginInstance> instance = std::make_shared<VstPluginInstance>(resourceId);
+
+    //! NOTE: only track effects get a context; master effects and instruments are never bound (S3)
+    if (araContext) {
+        instance->setAraBindContext(*araContext);
+    }
 
     registerFxPlugin(trackId, chainOrder, instance);
     trackInstance(instance);

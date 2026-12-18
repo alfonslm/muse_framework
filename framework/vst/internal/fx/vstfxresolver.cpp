@@ -24,6 +24,10 @@
 
 #include "vstfxprocessor.h"
 
+#include "../../ara/arabindcontext.h"
+
+#include "defer.h"
+
 #include "log.h"
 
 using namespace muse::vst;
@@ -71,15 +75,26 @@ IFxProcessorPtr VstFxResolver::createTrackFx(const TrackId trackId, const AudioF
         return nullptr;
     }
 
-    // TODO(FontDaw ARA 4a): build the AraBindContext here: resource id, track id, chain order, araMode
-    // from fxParams.configuration (ARA_MODE_CONFIG_KEY; S1), isCopy when called from the
-    // createFxListCopy override below (S3); hand it to makeAndRegisterFxPlugin.
-    IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(fxParams.resourceMeta.id, trackId, fxParams.chainOrder);
+    IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(
+        fxParams.resourceMeta.id, trackId, fxParams.chainOrder,
+        ara::makeAraBindContext(fxParams.resourceMeta.id, trackId, fxParams, m_creatingCopy));
 
     VstFxPtr fx = std::make_shared<VstFxProcessor>(pluginPtr, fxParams);
     fx->init(outputSpec);
 
     return fx;
+}
+
+std::vector<IFxProcessorPtr> VstFxResolver::createFxListCopy(const TrackId copyId, const AudioFxChain& fxChain,
+                                                             const OutputSpec& outputSpec)
+{
+    //! NOTE: the resolver runs on the one audio engine thread, so no lock is needed
+    m_creatingCopy = true;
+    DEFER {
+        m_creatingCopy = false;
+    };
+
+    return AbstractFxResolver::createFxListCopy(copyId, fxChain, outputSpec);
 }
 
 void VstFxResolver::removeMasterFx(const AudioResourceId& resoureId, AudioFxChainOrder chainOrder)

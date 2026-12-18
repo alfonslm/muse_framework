@@ -45,6 +45,20 @@ using namespace muse::async;
 static VstPluginInstanceId s_lastId = 0;
 static std::atomic_bool s_isShuttingDown = false;
 
+namespace {
+struct AraHooks {
+    ara::AraBindHook bind;
+    ara::AraReleaseHook release;
+};
+
+//! NOTE: intentionally leaked, like the deferred resources: instances are released late in the shutdown
+AraHooks& araHooks()
+{
+    static auto* hooks = new AraHooks();
+    return *hooks;
+}
+}
+
 static void stateBufferFromString(VstMemoryStream& buffer, char* strData, const size_t strSize)
 {
     if (strSize == 0) {
@@ -139,12 +153,15 @@ void VstPluginInstance::releaseResources(Resources& resources)
             if (resources.isComponentActive) {
                 component->setActive(false);
             }
+
+            //! Cancels a pending ARA bind or unbinds a bound one (M1); nothing is set without ARA
+            const ara::AraReleaseHook releaseHook = araHooks().release;
+            if (releaseHook) {
+                releaseHook(component);
+            }
         }
     }
 
-    // TODO(FontDaw ARA 4a): when a component exists, call the ARA release hook with it here
-    // (vst/ara/arabindhook.h): after setActive(false), before the provider terminates it (M1). It
-    // cancels a pending bind or unbinds; with ARA off nothing is set and nothing changes.
     resources.provider.reset();
 
     if (auto repo = muse::modularity::globalIoc()->resolve<IVstModulesRepository>("vst")) {
@@ -196,8 +213,6 @@ void VstPluginInstance::unload()
 
     closeEditors();
 
-    // TODO(FontDaw ARA 4a): releaseResources() below calls the ARA release hook (M1); at shutdown
-    // VSTModule::onDeinit() runs this for every instance before AraHost::deinit()
     Resources resources = takeResources();
     releaseResources(resources);
 }
@@ -352,34 +367,88 @@ void VstPluginInstance::load()
             return;
         }
 
-        // TODO(FontDaw ARA 4a): when a bind hook is set and this instance has an AraBindContext with
-        // araMode && !isCopy (only track effects get a context; S-b), call the hook here, right after
-        // init() and before getProcessContextRequirements, setComponentHandler and
-        // syncControllerToComponentState (A3; SDK: binding precedes them, setActive, setState and the
-        // GUI). Its `done` holds a std::weak_ptr to this instance (weak_from_this), never `this`: the
-        // instance can be destroyed on the engine thread while the bind waits (N1). On main it locks
-        // the pointer, returns if expired, sets trace::setLoadingPlugin again, and runs the rest of this
-        // block; the outcome (bound or plain) is kept and reported (S2). Every other instance runs the
-        // block synchronously, as today. A load that fails here should still notify (option of the check).
-        //! Asked once, after initialize and before the component is activated
-        if (PluginComponentPtr component = m_pluginProvider->component()) {
-            Steinberg::FUnknownPtr<Steinberg::Vst::IProcessContextRequirements> requirements(component);
-            if (requirements) {
-                m_processContextRequirements = requirements->getProcessContextRequirements();
+        //! ARA mode: bind the component to its document before anything else touches it (A3). Only a
+        //! track effect with araMode that is not an export copy asks; every other instance loads
+        //! synchronously, as before. The hook may answer at once or later, on main.
+        const ara::AraBindHook bindHook = araHooks().bind;
+        if (bindHook && m_araContext && m_araContext->araMode && !m_araContext->isCopy) {
+            //! NOTE: never `this` (N1): the instance can be destroyed on the engine thread while the bind waits
+            std::weak_ptr<VstPluginInstance> weak = weak_from_this();
+            if (!weak.expired()) {
+                bindHook(*m_araContext, m_pluginProvider->component(), [weak](bool bound) {
+                    if (std::shared_ptr<VstPluginInstance> self = weak.lock()) {
+                        self->continueLoad(bound);
+                    }
+                });
+                return;
             }
+
+            LOGW() << "The plugin instance is not owned by a shared_ptr, loading it without ARA: " << m_resourceId;
         }
 
-        PluginControllerPtr controller = m_pluginProvider->controller();
-        if (!controller) {
-            return;
-        }
-
-        controller->setComponentHandler(m_componentHandlerPtr);
-        syncControllerToComponentState();
-
-        m_isLoaded = true;
-        m_loadingCompleted.notify();
+        continueLoad(std::nullopt);
     }, threadSecurer()->mainThreadId());
+}
+
+void VstPluginInstance::continueLoad(std::optional<bool> bound)
+{
+    ONLY_MAIN_THREAD(threadSecurer);
+
+    //! Released while the bind waited (or answered twice)
+    if (!m_pluginProvider || m_isLoaded) {
+        return;
+    }
+
+    //! Also set by load(): this runs at once, or later from the bind's `done`
+    const bool traced = trace::isEnabled();
+    if (traced) {
+        trace::setLoadingPlugin(m_resourceId);
+    }
+    DEFER {
+        if (traced) {
+            trace::setLoadingPlugin(std::string());
+        }
+    };
+
+    m_araBound = bound;
+    if (bound) {
+        LOGI() << "ARA bind of " << m_resourceId << ": " << (*bound ? "bound" : "plain");
+    }
+
+    //! Asked once, after initialize and before the component is activated
+    if (PluginComponentPtr component = m_pluginProvider->component()) {
+        Steinberg::FUnknownPtr<Steinberg::Vst::IProcessContextRequirements> requirements(component);
+        if (requirements) {
+            m_processContextRequirements = requirements->getProcessContextRequirements();
+        }
+    }
+
+    PluginControllerPtr controller = m_pluginProvider->controller();
+    if (!controller) {
+        return;
+    }
+
+    controller->setComponentHandler(m_componentHandlerPtr);
+    syncControllerToComponentState();
+
+    m_isLoaded = true;
+    m_loadingCompleted.notify();
+}
+
+void VstPluginInstance::setAraHooks(ara::AraBindHook bind, ara::AraReleaseHook release)
+{
+    araHooks().bind = std::move(bind);
+    araHooks().release = std::move(release);
+}
+
+void VstPluginInstance::setAraBindContext(const ara::AraBindContext& context)
+{
+    m_araContext = context;
+}
+
+std::optional<bool> VstPluginInstance::araBound() const
+{
+    return m_araBound;
 }
 
 void VstPluginInstance::syncControllerToComponentState()

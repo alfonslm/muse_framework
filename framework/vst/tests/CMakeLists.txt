@@ -24,6 +24,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/vstprocesscontext_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstaudioclient_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstpluginstate_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/arabindcontext_tests.cpp
 )
 
 set(MODULE_TEST_INCLUDE ${CMAKE_CURRENT_LIST_DIR}/..)
@@ -43,6 +44,10 @@ if (MUSE_MODULE_VST_ARA)
     if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_subdirectory(aratestplugin)
         list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aratestplugin_tests.cpp)
+        # The hooks of VstPluginInstance against ARATestPlugIn, and canRunInAraMode (with the known
+        # plug-ins register mock, hence muse_audioplugins)
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahooks_tests.cpp)
+        list(APPEND MODULE_TEST_LINK muse_audioplugins)
         # TODO(FontDaw ARA 4a): with the implementation, tests against ARATestPlugIn: binding before
         # activation (A3), the musical-map round trip through ARAContentValidator (the cases of the
         # design's "The musical map"), and ARA mode toggled by remove and re-add, with a state report

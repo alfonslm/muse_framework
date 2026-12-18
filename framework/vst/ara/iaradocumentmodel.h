@@ -30,6 +30,8 @@
 #include "audio/common/audiotypes.h"
 #include "audio/common/musicaltimemap.h"
 
+#include "arapluginattrs.h"
+
 //! What ARA documents hold, as FontDaw's model sees them (design docs/fontdaw/design/ara-host, "Where
 //! the code goes": the framework must not know the arrangement model). The app implements this
 //! interface once, as a global registry that every window's playback feeds (M2); the ARA host in
@@ -49,12 +51,6 @@ struct AraTrackInfo {
     //! 0xRRGGBB; std::nullopt when the track has no colour
     std::optional<uint32_t> color;
 };
-
-//! The key of an insert's configuration map (AudioFxParams::configuration) that marks ARA mode (M6).
-//! It changes only through the mixer's "ARA mode" item, which removes the insert and adds it again
-//! (S10, note B of framework #58), never in place. The bind hook reads it from the engine's
-//! AudioFxParams (AraBindContext::araMode), not from this model (S1 of the 4a check).
-inline constexpr const char* ARA_MODE_CONFIG_KEY = "araMode";
 
 class IAraDocumentModel : MODULE_GLOBAL_INTERFACE
 {

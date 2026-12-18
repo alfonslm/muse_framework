@@ -36,6 +36,9 @@ target_sources(muse_vst PRIVATE
     ara/arapluginattrs.h
     ara/arabindhook.h
     ara/araplugincapability.h
+    ara/araplugincapability.cpp
+    ara/arabindcontext.h
+    ara/arabindcontext.cpp
     vsttypes.h
     vstcommands.h
     vstmodule.cpp
