@@ -148,6 +148,10 @@ void AudioDriverController::changeCurrentAudioDriver(const std::string& name)
     //! FontDaw (FD-282): the new driver was opened at the default spec, without the override
     dropBufferSizeOverride(BufferSizeOverrideDropReason::DriverChanged);
 
+    //! FontDaw (FD-282): opened at the default spec, so a pending restore is done or moot
+    //! (unconditional: the old spec is gone whether or not the open worked)
+    m_restoreSavedSizeOnReopen = false;
+
     //! FontDaw: choosing another driver resets the device to the system default (FD-230)
     configuration()->setAudioOutputDeviceId(DEFAULT_DEVICE_ID);
     configuration()->setCurrentAudioDriverName(name);
@@ -435,6 +439,10 @@ bool AudioDriverController::switchToDefaultAudioDriver(IAudioDriver::Spec* activ
 
     bool ok = m_audioDriver->open(defSpec, activeSpec);
 
+    //! FontDaw (FD-282): opened at the default spec, so a pending restore is done or moot
+    //! (unconditional: the old spec is gone whether or not the open worked)
+    m_restoreSavedSizeOnReopen = false;
+
     //! FontDaw (FD-282): the default driver was opened at the default spec, without the override
     dropBufferSizeOverride(BufferSizeOverrideDropReason::DeviceFallback);
 
@@ -600,6 +608,10 @@ void AudioDriverController::dropBufferSizeOverride(BufferSizeOverrideDropReason 
 
     //! Queued: the subscribers see the controller's state after the reopen that caused the drop has finished
     async::Async::call(this, [this, reason]() {
+        if (m_bufferSizeOverride.has_value()) {
+            //! FontDaw (FD-282): a newer request superseded the dropped override; its reason would be stale
+            return;
+        }
         m_bufferSizeOverrideDropped.send(reason);
     });
 }
