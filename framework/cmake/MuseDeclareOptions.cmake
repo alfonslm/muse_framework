@@ -125,5 +125,6 @@ option(MUSE_MODULE_UI_NAVIGATION_EXCLUDEPROJECT "Exclude the main project view f
 declare_muse_module_opt(UPDATE ON)
 
 declare_muse_module_opt(VST OFF)
+option(MUSE_MODULE_VST_ARA "Host ARA 2 plug-ins (needs the VST module)" OFF)
 
 declare_muse_module_opt(WORKSPACE ON)
