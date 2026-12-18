@@ -120,9 +120,9 @@ std::optional<samples_t> AudioDriverControllerStub::bufferSizeOverride() const
     return std::nullopt;
 }
 
-async::Notification AudioDriverControllerStub::bufferSizeOverrideDropped() const
+async::Channel<BufferSizeOverrideDropReason> AudioDriverControllerStub::bufferSizeOverrideDropped() const
 {
-    return async::Notification();
+    return async::Channel<BufferSizeOverrideDropReason>();
 }
 
 std::vector<sample_rate_t> AudioDriverControllerStub::availableOutputDeviceSampleRates() const

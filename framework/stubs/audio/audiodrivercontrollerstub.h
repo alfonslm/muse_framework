@@ -57,7 +57,7 @@ public:
     //! FontDaw (FD-282)
     bool setBufferSizeOverride(std::optional<samples_t> samples) override;
     std::optional<samples_t> bufferSizeOverride() const override;
-    async::Notification bufferSizeOverrideDropped() const override;
+    async::Channel<BufferSizeOverrideDropReason> bufferSizeOverrideDropped() const override;
 
     std::vector<sample_rate_t> availableOutputDeviceSampleRates() const override;
     void changeSampleRate(sample_rate_t sampleRate)  override;

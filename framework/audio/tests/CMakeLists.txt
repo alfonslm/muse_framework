@@ -60,6 +60,13 @@ if (MUSE_MODULE_AUDIO_EXPORT)
         )
 endif()
 
+# FontDaw (FD-282): fluidsynth.h is part of the real engine, which the web facade mode does not build
+if (NOT WEBENGINE_FACADE_MODE)
+    list(APPEND MODULE_TEST_SRC
+        ${CMAKE_CURRENT_LIST_DIR}/fluidsynthspec_tests.cpp
+        )
+endif()
+
 set(MODULE_TEST_LINK
     muse_audio
     muse_audio_codecs # the clip decoders, a library of their own (engine/internal/codecs)

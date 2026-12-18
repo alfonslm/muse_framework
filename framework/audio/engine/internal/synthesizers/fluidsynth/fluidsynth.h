@@ -68,6 +68,9 @@ public:
 
     bool isValid() const override;
 
+    //! FontDaw (FD-282): a new block size alone does not recreate the synth
+    static bool isBlockSizeOnlyChange(const OutputSpec& from, const OutputSpec& to);
+
 private:
     struct KeyTuning {
         std::vector<int> keys;
