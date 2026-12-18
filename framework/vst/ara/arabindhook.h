@@ -26,27 +26,36 @@
 
 #include "vsttypes.h"
 
-//! The hook that VstPluginInstance::load() calls between initialize and the first call that binding
-//! must precede (A3; design "Binding"). Compiled in every configuration: with ARA off nothing sets
-//! it, and load() behaves as before for every plug-in. No SDK includes here.
+//! The two hooks between VstPluginInstance and the ARA layer (A3, M1 of the 4a architecture check).
+//! Compiled in every configuration, with no SDK includes: with ARA off nothing sets them, and the
+//! instance behaves as before. Both are called on the main thread only.
 namespace muse::vst::ara {
-//! Where an effect instance sits (M7). Instruments are not bound in step 4.
+//! Where a track effect sits. Only VstFxResolver::createTrackFx gives an instance a context (with
+//! isCopy from its createFxListCopy override, S3); master effects, instruments and every other path
+//! give none, and load() calls the bind hook only when a context is set.
 struct AraBindContext {
     muse::audio::AudioResourceId resourceId;
     muse::audio::TrackId trackId = -1;
     muse::audio::AudioFxChainOrder chainOrder = 0;
-    //! Master effects and export copies (createFxListCopy) run as plain effects in step 4 (S-B):
-    //! the hook decides "plain" at once and never waits.
-    bool isMasterFx = false;
+    //! The insert's configuration says ARA mode (ARA_MODE_CONFIG_KEY), read from the engine's own
+    //! AudioFxParams in createTrackFx (S1). Not marked: the hook answers "plain" at once, no wait.
+    bool araMode = false;
+    //! An export copy of an aux chain (createFxListCopy): plain at once, never waits (S-B, S3)
     bool isCopy = false;
 };
 
-//! Called with true when the instance is bound, false when it runs as a plain effect. load() goes on
-//! from there (an asynchronous continuation on main, never a blocking wait).
+//! Called exactly once with the outcome, on main. VstPluginInstance routes it through its own
+//! Async::call(this, ...), so it is dropped when the instance is gone (M1); load() goes on from there.
+//! The instance keeps the outcome and reports it (bound or plain), so a timeout is never silent (S2).
 using AraBindDone = std::function<void (bool bound)>;
 
-//! Binds the instance whose component and controller `provider` has just initialised, or decides
-//! that it stays plain; calls `done` exactly once, on the main thread. Set once by the ARA host.
-using AraBindHook = std::function<void (const AraBindContext& context, const PluginModulePtr& module,
-                                         const PluginComponentPtr& component, const AraBindDone& done)>;
+//! Binds the component that `init()` has just initialised, or decides that it stays plain. It may
+//! wait (for the track's document, at most 2 seconds from this call, S2) but never blocks.
+using AraBindHook = std::function<void (const AraBindContext& context, const PluginComponentPtr& component,
+                                         const AraBindDone& done)>;
+
+//! The instance's component is about to be terminated (VstPluginInstance::releaseResources(), main,
+//! after setActive(false) and before the provider is reset). Cancels a pending bind for it, or
+//! unbinds a bound one; a no-op for a component the ARA layer never saw (M1).
+using AraReleaseHook = std::function<void (const PluginComponentPtr& component)>;
 }

@@ -32,45 +32,51 @@
 #include "arabindhook.h"
 #include "aradocumentcontroller.h"
 
-//! The ARA host of the VST module (built only with MUSE_MODULE_VST_ARA). Sets the bind hook, owns the
-//! document controllers and the process-wide ARA initialisation. Main thread only.
+//! The ARA host of the VST module (built only with MUSE_MODULE_VST_ARA). Sets the bind and release
+//! hooks, owns the document controllers and the process-wide ARA initialisation. Main thread only.
 namespace muse::vst::ara {
 class AraHost : public async::Asyncable
 {
     GlobalInject<IAraDocumentModel> documentModel;
 
 public:
-    //! VSTModule::onInit: sets VstPluginInstance's bind hook, subscribes to the model's channels
+    //! VSTModule::onInit: sets VstPluginInstance's bind and release hooks, subscribes to the model's
+    //! channels (when a model is registered)
     void init();
 
-    //! VSTModule::onDeinit (S5), after unloadAll() and the second releaseDeferredResources(), before
-    //! the modules repository's deInit(): destroy the remaining controllers, uninitialise ARA per
-    //! factory, then let the modules go
+    //! VSTModule::onDeinit (S5), after unloadAll() and the second releaseDeferredResources(), before the
+    //! modules repository's deInit(): clears both hooks and drops pending binds (M1), destroys the
+    //! remaining controllers, uninitialises ARA per factory, then lets the modules go
     void deinit();
 
 private:
-    //! The hook (M7): plain at once for master effects, copies, non-ARA plug-ins (looked up in the
-    //! register by id; the API generation range checked, #604) and unmarked inserts; otherwise find
-    //! the document, waiting at most 2 seconds for trackAnnounced(), then bind. One bind per life: a
-    //! timeout or a failed bind leaves the instance plain, with a log and a trace line why.
-    void bindOrPlain(const AraBindContext& context, const PluginModulePtr& module, const PluginComponentPtr& component,
-                     const AraBindDone& done);
+    //! The bind hook (M7). Plain at once: no model registered, not marked (context.araMode, S1), a copy,
+    //! or canRunInAraMode() false (araplugincapability.h, S11). Otherwise documentFor(trackId), waiting
+    //! for trackAnnounced() at most 2 seconds from the call (S2), then asking again: still unknown, or
+    //! closed, means plain. Then the live factory from the component's IPlugInEntryPoint (S7), its API
+    //! generation range checked, ARA initialised for it, the controller found or created, bind. One bind
+    //! per life: a timeout or a failed bind leaves the instance plain, with a log and a trace line why.
+    //! O1: initialisation and binding run inside the scanner's load guard.
+    void bindOrPlain(const AraBindContext& context, const PluginComponentPtr& component, const AraBindDone& done);
+
+    //! The release hook (M1): cancels a pending bind for the component (its `done` is dropped), or
+    //! unbinds it from its controller; destroys that controller when canBeDestroyed() (S9)
+    void onRelease(const PluginComponentPtr& component);
 
     //! initializeARAWithConfiguration once per factory, process-wide, keyed by the factory ID string
-    //! (not by Module object); O1: inside the scanner's load guard
-    const ARA::ARAFactory* initialiseFactory(const PluginModulePtr& module);
+    //! (not by Module object)
+    void initialiseFactory(const ARA::ARAFactory* factory, const PluginModulePtr& module);
     void uninitialiseFactories();
 
-    AraDocumentControllerPtr controllerFor(const AraDocumentId& documentId, const PluginModulePtr& module,
-                                           const ARA::ARAFactory* factory);
-
-    //! At project close (documentClosing): destroy that project's controllers that have no bound
-    //! instances left; one with instances alive stays until its last instance is released
-    void onDocumentClosing(const AraDocumentId& documentId);
+    //! documentClosed: marks that document's controllers closed and destroys those with no bound
+    //! instances left; the others go with their last instance (S9)
+    void onDocumentClosed(const AraDocumentId& documentId);
 
     //! (document, factory ID) -> controller
     std::map<std::pair<AraDocumentId, std::string>, AraDocumentControllerPtr> m_controllers;
     //! factory ID -> (module that keeps the code loaded, factory)
     std::map<std::string, std::pair<PluginModulePtr, const ARA::ARAFactory*> > m_initialisedFactories;
+    //! Binds waiting for their track, by component (cancelled by onRelease and deinit)
+    // TODO(FontDaw ARA 4a): the pending binds: component -> (context, done, deadline)
 };
 }

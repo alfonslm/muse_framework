@@ -71,6 +71,9 @@ IFxProcessorPtr VstFxResolver::createTrackFx(const TrackId trackId, const AudioF
         return nullptr;
     }
 
+    // TODO(FontDaw ARA 4a): build the AraBindContext here: resource id, track id, chain order, araMode
+    // from fxParams.configuration (ARA_MODE_CONFIG_KEY; S1), isCopy when called from the
+    // createFxListCopy override below (S3); hand it to makeAndRegisterFxPlugin.
     IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(fxParams.resourceMeta.id, trackId, fxParams.chainOrder);
 
     VstFxPtr fx = std::make_shared<VstFxProcessor>(pluginPtr, fxParams);

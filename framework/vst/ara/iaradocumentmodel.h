@@ -27,28 +27,22 @@
 
 #include "modularity/imoduleinterface.h"
 #include "async/channel.h"
-#include "async/notification.h"
 #include "audio/common/audiotypes.h"
 #include "audio/common/musicaltimemap.h"
 
-//! What an ARA document holds, as FontDaw's model sees it (design docs/fontdaw/design/ara-host,
-//! "Where the code goes": the framework must not know the arrangement model). The app implements
-//! this interface and registers it; the ARA host in vst/ara/ only reads it, on the main thread.
-//! Step 4a: one document per open project, one musical context, one region sequence per track that
-//! holds an ARA-mode insert. Audio sources and playback regions come with 4b.
+//! What ARA documents hold, as FontDaw's model sees them (design docs/fontdaw/design/ara-host, "Where
+//! the code goes": the framework must not know the arrangement model). The app implements this
+//! interface once, as a global registry that every window's playback feeds (M2); the ARA host in
+//! vst/ara/ reads it, on the main thread only. When no implementation is registered (framework tests,
+//! an app without the ARA side), the host makes every instance plain at once.
+//! Step 4a: one document per open project (per window), one musical context, one region sequence per
+//! track that holds an ARA-mode insert. Audio sources and playback regions come with 4b.
 namespace muse::vst::ara {
-//! Identifies an open project for the lifetime of the session (not saved)
+//! Identifies an open project for the session's lifetime (not saved). TrackId is process-unique
+//! (AudioContext::newTrackId), so a track belongs to at most one document.
 using AraDocumentId = std::string;
 
-//! An effect insert as the hook asks about it (M7)
-struct AraInsertInfo {
-    AraDocumentId documentId;
-    //! The insert's configuration says "ARA mode" (key ARA_MODE_CONFIG_KEY). The ARA capability itself
-    //! is looked up in the known-plug-ins register by id, never read from the insert's saved meta (#604).
-    bool araMode = false;
-};
-
-//! A track that holds an ARA-mode insert: one region sequence in the document
+//! A track that holds an ARA-mode insert: one region sequence in its document
 struct AraTrackInfo {
     muse::audio::TrackId trackId = -1;
     std::string name;
@@ -58,7 +52,8 @@ struct AraTrackInfo {
 
 //! The key of an insert's configuration map (AudioFxParams::configuration) that marks ARA mode (M6).
 //! It changes only through the mixer's "ARA mode" item, which removes the insert and adds it again
-//! (S10, note B of framework #58), never in place.
+//! (S10, note B of framework #58), never in place. The bind hook reads it from the engine's
+//! AudioFxParams (AraBindContext::araMode), not from this model (S1 of the 4a check).
 inline constexpr const char* ARA_MODE_CONFIG_KEY = "araMode";
 
 class IAraDocumentModel : MODULE_GLOBAL_INTERFACE
@@ -68,16 +63,16 @@ class IAraDocumentModel : MODULE_GLOBAL_INTERFACE
 public:
     virtual ~IAraDocumentModel() = default;
 
-    //! Which open project the track belongs to and whether this insert is marked for ARA mode.
-    //! std::nullopt: the track is not known (yet) on the main thread; see trackAnnounced().
-    virtual std::optional<AraInsertInfo> insertFor(muse::audio::TrackId trackId, muse::audio::AudioFxChainOrder chainOrder,
-                                                   const muse::audio::AudioResourceId& resourceId) const = 0;
+    //! The open document the track belongs to; std::nullopt while the track is not known on main yet
+    //! (the normal case at load: see trackAnnounced()) or after its document was closed. The hook asks
+    //! again after a wait and goes plain if the document has closed meanwhile (S9).
+    virtual std::optional<AraDocumentId> documentFor(muse::audio::TrackId trackId) const = 0;
 
-    //! A track became known on the main thread (the hook waits for this, at most 2 seconds; M7, S2)
+    //! A track of any kind (instrument, aux, audio track of the arrangement) became known on main
     virtual async::Channel<muse::audio::TrackId> trackAnnounced() const = 0;
 
-    //! The document's musical map: the same map plain VST3 plug-ins are told about (M9). A new
-    //! snapshot replaces the old one; it is never changed in place.
+    //! The document's musical map: the same map plain VST3 plug-ins are told about (M9). A new snapshot
+    //! replaces the old one; it is never changed in place.
     virtual std::shared_ptr<const muse::audio::MusicalTimeMap> musicalTimeMap(const AraDocumentId& documentId) const = 0;
     virtual async::Channel<AraDocumentId> musicalTimeMapChanged() const = 0;
 
@@ -85,7 +80,16 @@ public:
     virtual std::vector<AraTrackInfo> araTracks(const AraDocumentId& documentId) const = 0;
     virtual async::Channel<AraDocumentId> araTracksChanged() const = 0;
 
-    //! The project is being closed: the host destroys its document (M8), independent of Playback::deinit()
-    virtual async::Channel<AraDocumentId> documentClosing() const = 0;
+    //! The plug-in's playback requests, for the player of that document's window (M2). Called on main
+    //! (the host interface posts them there, S12); a request for a closed document is ignored.
+    virtual void requestStartPlayback(const AraDocumentId& documentId) = 0;
+    virtual void requestStopPlayback(const AraDocumentId& documentId) = 0;
+    virtual void requestSetPlaybackPosition(const AraDocumentId& documentId, double timePosition) = 0;
+    virtual void requestSetCycleRange(const AraDocumentId& documentId, double startTime, double duration) = 0;
+    virtual void requestEnableCycle(const AraDocumentId& documentId, bool enable) = 0;
+
+    //! The document is closed (its window's project replaced or closed, or the window itself closed).
+    //! The host destroys its controllers once no bound instances are left (M8, S9).
+    virtual async::Channel<AraDocumentId> documentClosed() const = 0;
 };
 }

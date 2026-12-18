@@ -142,6 +142,9 @@ void VstPluginInstance::releaseResources(Resources& resources)
         }
     }
 
+    // TODO(FontDaw ARA 4a): call the ARA release hook here with the component (vst/ara/arabindhook.h):
+    // after setActive(false), before the provider terminates it (M1). It cancels a pending bind or
+    // unbinds; with ARA off nothing is set and nothing changes.
     resources.provider.reset();
 
     if (auto repo = muse::modularity::globalIoc()->resolve<IVstModulesRepository>("vst")) {
@@ -193,6 +196,8 @@ void VstPluginInstance::unload()
 
     closeEditors();
 
+    // TODO(FontDaw ARA 4a): releaseResources() below calls the ARA release hook (M1); at shutdown
+    // VSTModule::onDeinit() runs this for every instance before AraHost::deinit()
     Resources resources = takeResources();
     releaseResources(resources);
 }
@@ -347,11 +352,14 @@ void VstPluginInstance::load()
             return;
         }
 
-        // TODO(FontDaw ARA 4a): call the ARA bind hook here (vst/ara/arabindhook.h), right after init()
-        // and before getProcessContextRequirements, setComponentHandler and
+        // TODO(FontDaw ARA 4a): when a bind hook is set and this instance has an AraBindContext (only
+        // track effects get one; master effects and instruments never do), call the hook here, right
+        // after init() and before getProcessContextRequirements, setComponentHandler and
         // syncControllerToComponentState (A3; SDK: binding precedes them, setActive, setState and the
-        // GUI). The hook answers asynchronously on main; the rest of this block becomes its
-        // continuation. With no hook set (ARA off) the block runs on as before.
+        // GUI). It answers asynchronously on main, through Async::call(this, ...) so the answer is
+        // dropped if the instance is gone (M1); the rest of this block becomes that continuation, and
+        // the outcome (bound or plain) is kept and reported (S2). Without a hook or a context the block
+        // runs on as before. A load that fails here should still notify (option of the 4a check).
         //! Asked once, after initialize and before the component is activated
         if (PluginComponentPtr component = m_pluginProvider->component()) {
             Steinberg::FUnknownPtr<Steinberg::Vst::IProcessContextRequirements> requirements(component);

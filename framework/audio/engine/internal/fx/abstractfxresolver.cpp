@@ -73,8 +73,6 @@ std::vector<IFxProcessorPtr> AbstractFxResolver::createFxListCopy(const TrackId 
 }
 
 //! Releases instances created by createFxListCopy().
-// TODO(FontDaw ARA 4a): createFxListCopy (above) must tell the instance it is a copy (S-B), so the ARA
-// bind hook decides "plain" at once and never waits for the track's announcement.
 void AbstractFxResolver::releaseFxListCopy(const TrackId copyId, const AudioFxChain& fxChain)
 {
     for (const auto& pair : fxChain) {

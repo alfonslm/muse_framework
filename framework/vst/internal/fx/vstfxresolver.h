@@ -39,6 +39,10 @@ public:
     void refresh() override;
     void clearAllFx() override;
 
+    // TODO(FontDaw ARA 4a): override createFxListCopy (export copies of aux chains) to create the
+    // copies through a private createTrackFx variant with isCopy set, so the ARA bind hook decides
+    // "plain" at once (S-B, S3 of the 4a check); the audio module is not touched.
+
 private:
     audio::IFxProcessorPtr createMasterFx(const audio::AudioFxParams& fxParams, const audio::OutputSpec& outputSpec) const override;
     audio::IFxProcessorPtr createTrackFx(const audio::TrackId trackId, const audio::AudioFxParams& fxParams,

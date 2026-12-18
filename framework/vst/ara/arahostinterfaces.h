@@ -26,9 +26,12 @@
 
 #include "ARA_Library/Dispatch/ARAHostDispatch.h"
 
-//! The host interfaces a document controller is given (B1; design "Host interfaces"). Plug-ins may
-//! call the content readers from their own threads: they read only an immutable snapshot of the map
-//! and share no lock with the driver thread (B8, M5).
+//! The host interfaces a document controller is given (B1; design "Host interfaces"). Threads (S12,
+//! SDK): content access only from inside the host's create, update or endEditing calls (main); model
+//! updates only from inside notifyModelUpdates() (main); archiving only during store and restore;
+//! playback requests from any non-render thread; audio readers (4b) from any non-realtime thread. So
+//! nothing here runs on the driver thread, and no lock or allocation reaches it (B8, M5). Readers keep
+//! the immutable snapshot of the map they were created on.
 namespace muse::vst::ara {
 //! kARAContentTypeTempoEntries and kARAContentTypeBarSignatures of the document's one musical
 //! context, from the snapshot the ARA layer holds (aramusicalcontext.h). Later: key signatures and
@@ -43,14 +46,19 @@ public:
     void setMusicalTimeMap(std::shared_ptr<const muse::audio::MusicalTimeMap> map);
 };
 
-//! Start, stop, locate and cycle requests from the plug-in, forwarded to the player
+//! Start, stop, locate and cycle requests from the plug-in, for the player of the document's window
+//! (IAraDocumentModel::request..., M2). SDK: called concurrently, but not from render threads; a
+//! plug-in thread the framework never registered is possible (S12).
 class AraPlaybackController : public ARA::Host::PlaybackControllerInterface
 {
     // TODO(FontDaw ARA 4a): requestStartPlayback, requestStopPlayback, requestSetPlaybackPosition,
-    // requestSetCycleRange, requestEnableCycle; posted to main, then to the player.
+    // requestSetCycleRange, requestEnableCycle. Each is posted to main with a mechanism that is safe
+    // from a foreign thread, and guarded against the controller being destroyed before delivery (a
+    // weak reference checked on main); then IAraDocumentModel::request...(documentId, ...).
 };
 
-//! Progress and "content changed": to the log in 4a, to the UI later
+//! Progress and "content changed": to the log in 4a, to the UI later. SDK: called only from inside
+//! the host's notifyModelUpdates(), which AraDocumentController calls periodically (S6).
 class AraModelUpdateController : public ARA::Host::ModelUpdateControllerInterface
 {
     // TODO(FontDaw ARA 4a): notifyAudioSourceAnalysisProgress, notifyAudioSourceContentChanged,

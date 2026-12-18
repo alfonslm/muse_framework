@@ -40,17 +40,21 @@ struct AraBarSignature {
     double position = 0.0;
 };
 
-//! SDK: at least two entries, one at quarter 0. One entry per tempo point; a map with a single point
-//! gets a second entry one quarter later at the same tempo. Two points at one quarter position stay as
-//! they are (a section of tempo 0) unless `nudgeStops` is set, which moves the second by 1/1024 of a
-//! quarter (fallback S4, for a validator that rejects them). A first point that is not at quarter 0
-//! gets an entry at quarter 0, time 0, with the first section's tempo (logged).
+//! SDK: at least two entries, one at quarter 0; the tempo after the last entry is the one between the
+//! last two. So one entry per tempo point, and always one more, one quarter after the last point at
+//! that point's bps (M3: the map moves on at the last point's bps, which may differ from the section
+//! before it). Two points at one quarter position stay as they are (a section of tempo 0) unless
+//! `nudgeStops` is set, which moves the second by 1/1024 of a quarter (fallback S4, for a validator
+//! that rejects them). A first point that is not at quarter 0 gets an entry at quarter 0, time 0, with
+//! the first section's tempo (logged). Tested against MusicalTimeMap::positionAt(), including a tempo
+//! change at the last point.
 std::vector<AraTempoEntry> araTempoEntries(const muse::audio::MusicalTimeMap& map, bool nudgeStops = false);
 
 //! SDK: the first signature is bar 1; two signatures lie a whole number of the earlier bar's length
 //! apart. Each bar of length L quarters gets the signature n/d that has that length: its own when L is
 //! regular, otherwise n = L·d/4 with d doubled (up to 64) until n is whole; at 64 the nearest n
-//! (logged). A signature is written only where it differs from the previous one. A pickup becomes
+//! (logged, and checked in the round trip: it can break the whole-multiple rule for the next
+//! signature). A signature is written only where it differs from the previous one. A pickup becomes
 //! bar 1 with its own short signature (ARA has no bar 0).
 std::vector<AraBarSignature> araBarSignatures(const muse::audio::MusicalTimeMap& map);
 }
