@@ -17,6 +17,7 @@
  *
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
 
 // The hooks between VstPluginInstance and the ARA layer (A3, M1, N1), against Celemony's ARATestPlugIn
 // (Linux only), and canRunInAraMode (S11).
