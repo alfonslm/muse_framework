@@ -34,6 +34,18 @@ if (MUSE_MODULE_VST_ARA)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arasdk_tests.cpp)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/araplugininfo_tests.cpp)
     list(APPEND MODULE_TEST_LINK arasdk)
+
+    # Celemony's ARATestPlugIn, a real ARA plug-in for the scan tests. Linux only for now: macOS and
+    # Windows wait for the self-hosted runner (FD-020), and the macOS bundle layout differs.
+    if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        add_subdirectory(aratestplugin)
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aratestplugin_tests.cpp)
+    endif()
 endif()
 
 include(SetupGTest)
+
+if (MUSE_MODULE_VST_ARA AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_dependencies(muse_vst_tests muse_aratestplugin)
+    target_compile_definitions(muse_vst_tests PRIVATE MUSE_ARA_TEST_PLUGIN_PATH="${MUSE_ARA_TEST_PLUGIN_PATH}")
+endif()
