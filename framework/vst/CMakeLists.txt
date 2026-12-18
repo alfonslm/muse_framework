@@ -47,6 +47,8 @@ target_sources(muse_vst PRIVATE
     internal/vstconfiguration.cpp
     internal/vstconfiguration.h
     internal/vstplugininstance.cpp
+    internal/vstpluginstate.cpp
+    internal/vstpluginstate.h
     internal/vstplugininstance.h
     internal/vstprocesscontext.cpp
     internal/vstprocesscontext.h

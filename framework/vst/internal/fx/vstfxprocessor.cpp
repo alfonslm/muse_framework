@@ -23,6 +23,7 @@
 #include "vstfxprocessor.h"
 
 #include "../vstprocesscontext.h"
+#include "../vstpluginstate.h"
 
 using namespace muse;
 using namespace muse::vst;
@@ -58,7 +59,9 @@ void VstFxProcessor::init(const audio::OutputSpec& spec)
         m_pluginPtr->loadingCompleted().onNotify(this, onPluginLoaded);
     }
 
-    m_pluginPtr->pluginSettingsChanged().onReceive(this, [this](const muse::audio::AudioUnitConfig& newConfig) {
+    m_pluginPtr->pluginSettingsChanged().onReceive(this, [this](const muse::audio::AudioUnitConfig& pluginState) {
+        //! NOTE The plug-in reports only its own state; the other keys belong to the host and stay
+        const muse::audio::AudioUnitConfig newConfig = withPluginState(m_params.configuration, pluginState);
         if (m_params.configuration == newConfig) {
             return;
         }

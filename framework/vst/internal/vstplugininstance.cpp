@@ -27,6 +27,7 @@
 
 #include "modularity/ioc.h"
 #include "vstpluginprovider.h"
+#include "vstpluginstate.h"
 #include "vsttrace.h"
 
 #include "pluginterfaces/vst/ivstaudioprocessor.h"
@@ -40,8 +41,6 @@ using namespace muse;
 using namespace muse::vst;
 using namespace muse::async;
 
-static const std::string_view COMPONENT_STATE_KEY = "componentState";
-static const std::string_view CONTROLLER_STATE_KEY = "controllerState";
 
 static VstPluginInstanceId s_lastId = 0;
 static std::atomic_bool s_isShuttingDown = false;
