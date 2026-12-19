@@ -24,6 +24,11 @@
 
 #include "vstfxprocessor.h"
 
+// FontDaw: the ARA bind context of a track effect
+#include "../../ara/arabindcontext.h"
+
+#include "defer.h"
+
 #include "log.h"
 
 using namespace muse::vst;
@@ -71,12 +76,28 @@ IFxProcessorPtr VstFxResolver::createTrackFx(const TrackId trackId, const AudioF
         return nullptr;
     }
 
-    IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(fxParams.resourceMeta.id, trackId, fxParams.chainOrder);
+    // FontDaw: the ARA bind context goes along
+    IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(
+        fxParams.resourceMeta.id, trackId, fxParams.chainOrder,
+        ara::makeAraBindContext(fxParams.resourceMeta.id, trackId, fxParams, m_creatingCopy));
 
     VstFxPtr fx = std::make_shared<VstFxProcessor>(pluginPtr, fxParams);
     fx->init(outputSpec);
 
     return fx;
+}
+
+// FontDaw: marks the effects of an export copy, which are never bound to ARA
+std::vector<IFxProcessorPtr> VstFxResolver::createFxListCopy(const TrackId copyId, const AudioFxChain& fxChain,
+                                                             const OutputSpec& outputSpec)
+{
+    //! NOTE: the resolver runs on the one audio engine thread, so no lock is needed
+    m_creatingCopy = true;
+    DEFER {
+        m_creatingCopy = false;
+    };
+
+    return AbstractFxResolver::createFxListCopy(copyId, fxChain, outputSpec);
 }
 
 void VstFxResolver::removeMasterFx(const AudioResourceId& resoureId, AudioFxChainOrder chainOrder)

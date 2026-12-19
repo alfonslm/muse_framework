@@ -21,6 +21,7 @@
 
 #include <gtest/gtest.h>
 
+#include "vst/ara/arapluginattrs.h"
 #include "vst/internal/vstpluginstate.h"
 
 using namespace muse;
@@ -77,4 +78,67 @@ TEST(Vst_PluginStateTests, SameStateGivesSameConfiguration)
     const audio::AudioUnitConfig state { { "componentState", "c" } };
 
     EXPECT_EQ(withPluginState(current, state), current);
+}
+
+//! ARA mode never changes in place (note B of #58): a state report keeps the host's araMode key, as
+//! it keeps every other host key; the mode changes only when the insert is removed and added again
+TEST(Vst_PluginStateTests, AraModeTrueSurvivesAStateReport)
+{
+    const audio::AudioUnitConfig current {
+        { "componentState", "old component" },
+        { "controllerState", "old controller" },
+        { ara::ARA_MODE_CONFIG_KEY, "true" },
+    };
+    const audio::AudioUnitConfig state {
+        { "componentState", "new component" },
+        { "controllerState", "new controller" },
+    };
+
+    const audio::AudioUnitConfig result = withPluginState(current, state);
+
+    EXPECT_EQ(result.at(ara::ARA_MODE_CONFIG_KEY), "true");
+    EXPECT_EQ(result.at("componentState"), "new component");
+    EXPECT_EQ(result.at("controllerState"), "new controller");
+}
+
+TEST(Vst_PluginStateTests, AraModeFalseSurvivesAStateReport)
+{
+    const audio::AudioUnitConfig current {
+        { "componentState", "old component" },
+        { ara::ARA_MODE_CONFIG_KEY, "false" },
+    };
+    const audio::AudioUnitConfig state {
+        { "componentState", "new component" },
+        { "controllerState", "new controller" },
+    };
+
+    const audio::AudioUnitConfig result = withPluginState(current, state);
+
+    EXPECT_EQ(result.at(ara::ARA_MODE_CONFIG_KEY), "false");
+}
+
+//! A report brings only the two state keys: an araMode key in it does not change the host's value
+TEST(Vst_PluginStateTests, AraModeInAStateReportDoesNotChangeTheHostsValue)
+{
+    const audio::AudioUnitConfig current {
+        { "componentState", "old component" },
+        { ara::ARA_MODE_CONFIG_KEY, "true" },
+    };
+    const audio::AudioUnitConfig state {
+        { "componentState", "new component" },
+        { ara::ARA_MODE_CONFIG_KEY, "false" },
+    };
+
+    EXPECT_EQ(withPluginState(current, state).at(ara::ARA_MODE_CONFIG_KEY), "true");
+
+    const audio::AudioUnitConfig currentFalse {
+        { "componentState", "old component" },
+        { ara::ARA_MODE_CONFIG_KEY, "false" },
+    };
+    const audio::AudioUnitConfig stateTrue {
+        { "componentState", "new component" },
+        { ara::ARA_MODE_CONFIG_KEY, "true" },
+    };
+
+    EXPECT_EQ(withPluginState(currentFalse, stateTrue).at(ara::ARA_MODE_CONFIG_KEY), "false");
 }

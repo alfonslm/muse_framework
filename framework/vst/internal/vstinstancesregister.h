@@ -40,7 +40,8 @@ public:
                                                      const muse::audio::TrackId trackId) override;
 
     IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId, const muse::audio::TrackId trackId,
-                                                  const muse::audio::AudioFxChainOrder chainOrder) override;
+                                                  const muse::audio::AudioFxChainOrder chainOrder,
+                                                  const std::optional<ara::AraBindContext>& araContext) override; // FontDaw: ARA
 
     IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                         const muse::audio::AudioFxChainOrder chainOrder) override;

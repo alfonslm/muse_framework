@@ -33,5 +33,6 @@ public:
     MOCK_METHOD(bool, canReadMeta, (const io::path_t&), (const, override));
     MOCK_METHOD(RetVal<PluginMetaList>, readMeta, (const io::path_t&), (const, override));
     MOCK_METHOD(bool, needsRereading, (const PluginMeta&), (const, override));
+    MOCK_METHOD(void, markRereadFailed, (PluginMeta&), (const, override));
 };
 }

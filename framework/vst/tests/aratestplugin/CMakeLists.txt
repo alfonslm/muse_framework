@@ -15,6 +15,7 @@
 # GNU General Public License for more details.
 #
 # You should have received a copy of the GNU General Public License
+# along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 # Celemony's ARATestPlugIn (ARA_Examples, Apache-2.0), a real ARA plug-in for the VST tests. Test
 # only: built just for the VST tests with ARA on (Linux), never installed or shipped. Pinned to the
@@ -115,7 +116,10 @@ set_target_properties(muse_aratestplugin PROPERTIES
     VISIBILITY_INLINES_HIDDEN ON
 )
 target_link_libraries(muse_aratestplugin PRIVATE pthread atomic dl)
-target_link_options(muse_aratestplugin PRIVATE -Wl,--no-undefined)
+# under Clang with ASan the runtime's symbols stay undefined in modules
+if (NOT MUSE_COMPILE_ASAN)
+    target_link_options(muse_aratestplugin PRIVATE -Wl,--no-undefined)
+endif()
 target_no_warning(muse_aratestplugin -w)
 
 # A VST3 bundle: ARATestPlugIn.vst3/Contents/<arch>-linux/ARATestPlugIn.so
