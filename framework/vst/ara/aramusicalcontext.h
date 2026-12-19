@@ -50,8 +50,8 @@ struct AraBarSignature {
 //! (ARAContentValidator.h) requires both timePosition and quarterPosition to be strictly increasing,
 //! so a stop in its un-nudged form is rejected. The un-nudged form stays for the tests. A
 //! first point that is not at quarter 0 gets an entry at quarter 0 that continues the first point's
-//! tempo backwards (time = secs - quarters / bps), or time 0 if that would be negative (logged). Tested against MusicalTimeMap::positionAt(), including a tempo
-//! change at the last point.
+//! tempo backwards (time = secs - quarters / bps), or time 0 if that would be negative (logged). Tested against
+//! MusicalTimeMap::positionAt(), including a tempo change at the last point.
 //! The input is sanitised on a copy first (MusicalTimeMap::sanitize(); points with bps <= 0 skipped),
 //! so a careless map cannot produce entries the SDK rejects.
 std::vector<AraTempoEntry> araTempoEntries(const muse::audio::MusicalTimeMap& map, bool nudgeStops = false);
