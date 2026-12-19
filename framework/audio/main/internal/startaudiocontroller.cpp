@@ -138,6 +138,9 @@ void StartAudioController::startAudioProcessing(const IApplication::RunMode& mod
     audioDriverController()->activeSpecChanged().onReceive(this, [this](const IAudioDriver::Spec& spec) {
         m_requiredSamplesTotal = spec.output.samplesPerChannel * spec.output.audioChannelCount;
         m_outputSampleRate = spec.output.sampleRate;
+        //! FontDaw (FD-282, round 1 should 8): the callback resets the alignment buffer, so that
+        //! stale samples from the old spec are not played
+        m_alignmentBufferResetPending = true;
     });
 
     bool shouldMeasureInputLag = configuration()->shouldMeasureInputLag();
@@ -159,6 +162,12 @@ void StartAudioController::startAudioProcessing(const IApplication::RunMode& mod
         float* procDest = 0;
 
         AlignmentBuffer* alignbuf = nullptr;
+        //! FontDaw (FD-282, round 1 should 8): drop stale samples of the old spec; clear() neither frees
+        //! nor allocates (a new size still re-creates the buffer below, as before)
+        if (m_alignmentBufferResetPending.exchange(false) && m_alignmentBuffer) {
+            m_alignmentBuffer->clear();
+        }
+
         if (useAlignBuffer) {
             // setup align buffer if need
             const size_t blocks = 2;
