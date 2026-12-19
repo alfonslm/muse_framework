@@ -69,8 +69,9 @@ public:
     size_t pendingBindCount() const;
 
 private:
-    //! The bind hook (M7). Plain at once: no model registered, not marked (context.araMode, S1), a copy,
-    //! or canRunInAraMode() false (araplugincapability.h, S11). Otherwise documentFor(trackId), waiting
+    //! The bind hook (M7). VstPluginInstance::load() calls it only for context.araMode && !context.isCopy (S1,
+    //! S-b), so those two are not checked again here. Plain at once: no model registered, no component, or
+    //! canRunInAraMode() false (araplugincapability.h, S11). Otherwise documentFor(trackId), waiting
     //! for trackAnnounced() at most 2 seconds from the call (S2), then asking again: still unknown, or
     //! closed, means plain. Then the live factory from the component's IPlugInEntryPoint (S7), its API
     //! generation range checked, ARA initialised for it, the controller found or created, bind. One bind
