@@ -27,6 +27,7 @@
 
 #include "async/asyncable.h"
 #include "menuitem.h"
+#include "menucommandtypes.h"
 
 #include "modularity/ioc.h"
 #include "rcommand/commandtypes.h"
@@ -137,6 +138,18 @@ protected:
 #endif
 
     MenuItem* makeSeparator();
+    /**
+     * Creates a MenuItem for each command in `commands` and returns
+     * a MenuItemList containing the resulting items.
+     */
+    MenuItemList makeItems(const MenuCommandList& commands);
+
+    /**
+     * Creates a MenuItem for each command in each group in `commandGroups`,
+     * inserting a separator item between each group. Returns a MenuItemList
+     * containing the resulting items.
+     */
+    MenuItemList makeItems(const MenuCommandGroups& commandGroups);
 
     bool isIndexValid(int index) const;
 
