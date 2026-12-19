@@ -138,9 +138,10 @@ void AudioDriverController::changeCurrentAudioDriver(const std::string& name)
     spec.output = configuration()->defaultOutputSpec();
     spec.callback = m_callback;
 
+    bool ok = false; //! FontDaw (FD-282)
     if (m_audioDriver && !m_audioDriver->defaultDevice().empty()) {
         spec.deviceId = DEFAULT_DEVICE_ID;
-        bool ok = m_audioDriver->open(spec, nullptr);
+        ok = m_audioDriver->open(spec, nullptr);
         if (!ok) {
             LOGE() << "Failed to open audio driver: " << name;
         }
@@ -151,9 +152,11 @@ void AudioDriverController::changeCurrentAudioDriver(const std::string& name)
     //! FontDaw (FD-282): the new driver was opened at the default spec, without the override
     dropBufferSizeOverride(BufferSizeOverrideDropReason::DriverChanged);
 
-    //! FontDaw (FD-282): opened at the default spec, so a pending restore is done or moot
-    //! (unconditional: the old spec is gone whether or not the open worked)
-    m_restoreSavedSizeOnReopen = false;
+    //! FontDaw (FD-282): opened at the default spec, so a pending restore is done or moot. When the
+    //! open failed, the spec kept for a reopen may still carry the old size, so the flag stays
+    if (ok) {
+        m_restoreSavedSizeOnReopen = false;
+    }
 
     //! FontDaw: choosing another driver resets the device to the system default (FD-230)
     configuration()->setAudioOutputDeviceId(DEFAULT_DEVICE_ID);
@@ -192,8 +195,9 @@ bool AudioDriverController::open(const IAudioDriver::Spec& spec, IAudioDriver::S
     setNewDriver(driver);
     m_activeAudioDriverName = currentAudioDriverName;
 
-    //! FontDaw (FD-282): the override, if set, is part of the spec this open (and the default-device
-    //! fallback) uses; the last resort, the default driver, is opened without it
+    //! FontDaw (FD-282): the override, if set, is part of the spec this open uses; on a refusal the same
+    //! device is tried at the saved size, then the default device at the saved size, then the default
+    //! driver at its default spec
     IAudioDriver::Spec openSpec = spec;
     if (m_bufferSizeOverride) {
         openSpec.output.samplesPerChannel = *m_bufferSizeOverride;
@@ -409,6 +413,12 @@ void AudioDriverController::handleOutputDeviceChange()
         }
     }
 
+    if (usingDefaultSpec) {
+        //! FontDaw (FD-282): the default spec never takes the override, so it is not in effect: drop it
+        //! (whatever the result of the open), so the controller never reports one that is not in effect
+        dropBufferSizeOverride(BufferSizeOverrideDropReason::DeviceFallback);
+    }
+
     if (ok) {
         m_restoreSavedSizeOnReopen = false; //! FontDaw (FD-282)
         LOGI() << "Reopened output device: " << m_audioDriver->activeSpec();
@@ -442,12 +452,14 @@ bool AudioDriverController::switchToDefaultAudioDriver(IAudioDriver::Spec* activ
 
     bool ok = m_audioDriver->open(defSpec, activeSpec);
 
-    //! FontDaw (FD-282): opened at the default spec, so a pending restore is done or moot
-    //! (unconditional: the old spec is gone whether or not the open worked)
-    m_restoreSavedSizeOnReopen = false;
-
     //! FontDaw (FD-282): the default driver was opened at the default spec, without the override
     dropBufferSizeOverride(BufferSizeOverrideDropReason::DeviceFallback);
+
+    //! FontDaw (FD-282): after the drop (which sets the flag): opened at the default spec, so a pending
+    //! restore is done or moot. When the open failed, the flag stays for the next reopen
+    if (ok) {
+        m_restoreSavedSizeOnReopen = false;
+    }
 
     if (ok) {
         //! FontDaw (FD-242): the fallback is for this run only; the saved driver stays the user's
@@ -565,7 +577,7 @@ bool AudioDriverController::setBufferSizeOverride(std::optional<samples_t> sampl
         } else if (samples) {
             m_restoreSavedSizeOnReopen = false;
         }
-        m_bufferSizeOverride = samples;
+        setOverrideValue(samples);
         return true;
     }
 
@@ -579,7 +591,7 @@ bool AudioDriverController::setBufferSizeOverride(std::optional<samples_t> sampl
 
     const bool ok = reopenWithSpec(spec);
     if (ok) {
-        m_bufferSizeOverride = samples;
+        setOverrideValue(samples);
         m_restoreSavedSizeOnReopen = false;
         updateOutputSpec();
         m_outputDeviceBufferSizeChanged.notify();
@@ -607,16 +619,27 @@ void AudioDriverController::dropBufferSizeOverride(BufferSizeOverrideDropReason 
     }
 
     LOGI() << "Dropping the buffer size override: " << *m_bufferSizeOverride << ", reason: " << static_cast<int>(reason);
-    m_bufferSizeOverride.reset();
+    setOverrideValue(std::nullopt);
+
+    //! the spec kept for a reopen may still carry the override's size; the next successful open clears this
+    m_restoreSavedSizeOnReopen = true;
 
     //! Queued: the subscribers see the controller's state after the reopen that caused the drop has finished
-    async::Async::call(this, [this, reason]() {
-        if (m_bufferSizeOverride.has_value()) {
+    const uint64_t generation = m_bufferSizeOverrideGeneration;
+    async::Async::call(this, [this, reason, generation]() {
+        if (m_bufferSizeOverrideGeneration != generation) {
             //! FontDaw (FD-282): a newer request superseded the dropped override; its reason would be stale
             return;
         }
         m_bufferSizeOverrideDropped.send(reason);
     });
+}
+
+//! FontDaw (FD-282): every write of the override goes through here, so a queued drop can tell it is stale
+void AudioDriverController::setOverrideValue(std::optional<samples_t> samples)
+{
+    m_bufferSizeOverride = samples;
+    ++m_bufferSizeOverrideGeneration;
 }
 
 //! FontDaw (FD-282): the size chosen in Preferences, as the rest of the controller reads it
