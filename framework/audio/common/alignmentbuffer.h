@@ -95,6 +95,14 @@ public:
         return true;
     }
 
+    //! FontDaw (FD-282): drop what is in the buffer, without freeing or allocating
+    void clear()
+    {
+        m_availableRead = 0;
+        m_head = 0;
+        m_tail = 0;
+    }
+
 private:
     std::vector<float> m_buf;
     size_t m_availableRead = 0;

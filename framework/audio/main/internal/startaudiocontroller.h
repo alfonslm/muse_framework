@@ -66,7 +66,11 @@ private:
     std::shared_ptr<engine::EngineController> m_engineController;
     std::shared_ptr<engine::GeneralAudioWorker> m_worker;
     std::shared_ptr<AlignmentBuffer> m_alignmentBuffer;
-    size_t m_requiredSamplesTotal = 0;
+    //! FontDaw (FD-282, round 1 should 8): written on the main thread, read in the driver callback
+    std::atomic<size_t> m_requiredSamplesTotal = 0;
+    //! FontDaw (FD-282, round 1 should 8): set when the spec changed; the callback drops the samples
+    //! left in the alignment buffer from the old spec
+    std::atomic<bool> m_alignmentBufferResetPending = false;
     std::atomic<sample_rate_t> m_outputSampleRate = 0;
 
     ValCh<bool> m_isEngineRunning;

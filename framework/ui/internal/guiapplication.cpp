@@ -23,6 +23,7 @@
 #include "guiapplication.h"
 
 #include <algorithm>
+#include <memory>
 
 #include <QTimer>
 #include <QQuickWindow>
@@ -133,6 +134,8 @@ void GuiApplication::startupScenario(const muse::modularity::ContextPtr& ctxId)
                     contextDelayedInit(ctxId);
                 });
             }, Qt::QueuedConnection);
+        } else {
+            closeSplash();
         }
     }, Qt::QueuedConnection);
 }
@@ -201,19 +204,29 @@ bool GuiApplication::loadMainWindow(const muse::modularity::ContextPtr& ctxId)
         return false;
     }
 
-    // The main window must be shown at this point so KDDockWidgets can read its size correctly
-    // and scale all sizes properly. https://github.com/musescore/MuseScore/issues/21148
     QQuickWindow* window = dynamic_cast<QQuickWindow*>(obj);
 
     //! FontDaw: whatever placed or sized the window (a saved layout, the platform, a display that
     //! is gone), keep it at a usable size on a screen the user can see: before it is shown, after,
     //! and while start-up settles. Before it is shown only an unusable window is placed; a usable
-    //! one, e.g. the default size at a first start, is left to the platform's placement
-    WindowPlacement::ensureOnScreen(window, true /*onlyIfUnusable*/);
-    window->setVisible(true);
-    WindowPlacement::ensureOnScreen(window);
-    WindowPlacement::watch(window);
-
+    //! one, e.g. the default size at a first start, is left to the platform's placement.
+    //! The app shows the window itself once its start page is ready (upstream's 1e28bdd76), so the
+    //! checks after the show run when it first becomes visible (at once if it is visible already)
+    if (window->isVisible()) {
+        WindowPlacement::ensureOnScreen(window);
+        WindowPlacement::watch(window);
+    } else {
+        WindowPlacement::ensureOnScreen(window, true /*onlyIfUnusable*/);
+        auto firstShow = std::make_shared<QMetaObject::Connection>();
+        *firstShow = QObject::connect(window, &QWindow::visibleChanged, window, [window, firstShow](bool visible) {
+            if (!visible) {
+                return;
+            }
+            QObject::disconnect(*firstShow);
+            WindowPlacement::ensureOnScreen(window);
+            WindowPlacement::watch(window);
+        });
+    }
     m_windows[ctxId->id] = window;
 
     return true;
@@ -224,6 +237,11 @@ void GuiApplication::doDestroyContext(const ContextData& data)
     auto wit = m_windows.find(data.ctxId->id);
     if (wit != m_windows.end()) {
         QQuickWindow* window = wit->second;
+
+        for (QWindow* child : window->findChildren<QWindow*>()) {
+            child->setVisible(false);
+        }
+
         window->setVisible(false);
         m_windows.erase(wit);
         delete window;

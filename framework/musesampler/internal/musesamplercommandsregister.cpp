@@ -20,32 +20,22 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
- #include "musesamplercommandsregister.h"
+#include "musesamplercommandsregister.h"
 
- #include "../musesamplercommands.h"
+#include "../musesamplercommands.h"
 
 using namespace muse;
 using namespace muse::rcommand;
 using namespace muse::musesampler;
 
-static const std::vector<CommandInfo> s_commandInfos = {
-    CommandInfo{
-        MUSESAMPLER_CHECK_COMMAND,
-        TranslatableString("musesampler", "Check"),
-        TranslatableString("musesampler", "Check MuseSampler"),
-        InputSchema(),
-        Decoration(),
-        Availability::All
-    },
-    CommandInfo{
-        MUSESAMPLER_RELOAD_COMMAND,
-        TranslatableString("musesampler", "Reload"),
-        TranslatableString("musesampler", "Reload MuseSampler"),
-        InputSchema(),
-        Decoration(),
-        Availability::All
-    },
-};
+static const std::vector<CommandInfo>& s_commandInfos()
+{
+    static const std::vector<CommandInfo> infos = {
+        makeCommandInfo<CheckCommand>(),
+        makeCommandInfo<ReloadCommand>(),
+    };
+    return infos;
+}
 
 std::string MuseSamplerCommandsRegister::moduleName() const
 {
@@ -56,8 +46,8 @@ const std::vector<muse::rcommand::Command>& MuseSamplerCommandsRegister::command
 {
     static std::vector<muse::rcommand::Command> commands;
     if (commands.empty()) {
-        commands.reserve(s_commandInfos.size());
-        for (const auto& info : s_commandInfos) {
+        commands.reserve(s_commandInfos().size());
+        for (const auto& info : s_commandInfos()) {
             commands.push_back(info.command);
         }
     }
@@ -66,5 +56,5 @@ const std::vector<muse::rcommand::Command>& MuseSamplerCommandsRegister::command
 
 const std::vector<CommandInfo>& MuseSamplerCommandsRegister::commandInfoList() const
 {
-    return s_commandInfos;
+    return s_commandInfos();
 }

@@ -275,9 +275,24 @@ void FluidSynth::setMode(const ProcessMode mode)
     updateExpressionLevels();
 }
 
+//! FontDaw (FD-282)
+bool FluidSynth::isBlockSizeOnlyChange(const OutputSpec& from, const OutputSpec& to)
+{
+    return from.sampleRate == to.sampleRate
+           && from.audioChannelCount == to.audioChannelCount
+           && from.samplesPerChannel != to.samplesPerChannel;
+}
+
 void FluidSynth::setOutputSpec(const OutputSpec& spec)
 {
     if (m_outputSpec == spec) {
+        return;
+    }
+
+    //! FontDaw (FD-282, round 1 should 2): FluidSynth renders blocks of any length, so a new buffer size
+    //! alone does not recreate the synth and reload its SoundFonts
+    if (m_fluid->synth && isBlockSizeOnlyChange(m_outputSpec, spec)) {
+        m_outputSpec = spec;
         return;
     }
 
