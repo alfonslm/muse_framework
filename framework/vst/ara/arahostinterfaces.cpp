@@ -273,13 +273,13 @@ void AraPlaybackController::requestEnableCycle(bool enable) noexcept
 void AraModelUpdateController::notifyAudioSourceAnalysisProgress(ARA::ARAAudioSourceHostRef, ARA::ARAAnalysisProgressState state,
                                                                  float value) noexcept
 {
-    LOGI() << "ARA: audio source analysis progress, state " << static_cast<int>(state) << ", value " << value;
+    LOGD() << "ARA: audio source analysis progress, state " << static_cast<int>(state) << ", value " << value;
 }
 
 void AraModelUpdateController::notifyAudioSourceContentChanged(ARA::ARAAudioSourceHostRef, const ARA::ARAContentTimeRange* range,
                                                                ARA::ContentUpdateScopes scopeFlags) noexcept
 {
-    LOGI() << "ARA: audio source content changed, range " << (range ? range->start : 0.0) << "+" << (range ? range->duration : 0.0)
+    LOGD() << "ARA: audio source content changed, range " << (range ? range->start : 0.0) << "+" << (range ? range->duration : 0.0)
            << (range ? "" : " (all)") << ", scope flags " << static_cast<unsigned>(static_cast<ARA::ARAContentUpdateFlags>(scopeFlags));
 }
 
@@ -287,20 +287,20 @@ void AraModelUpdateController::notifyAudioModificationContentChanged(ARA::ARAAud
                                                                      const ARA::ARAContentTimeRange* range,
                                                                      ARA::ContentUpdateScopes scopeFlags) noexcept
 {
-    LOGI() << "ARA: audio modification content changed, range " << (range ? range->start : 0.0) << "+" << (range ? range->duration : 0.0)
+    LOGD() << "ARA: audio modification content changed, range " << (range ? range->start : 0.0) << "+" << (range ? range->duration : 0.0)
            << (range ? "" : " (all)") << ", scope flags " << static_cast<unsigned>(static_cast<ARA::ARAContentUpdateFlags>(scopeFlags));
 }
 
 void AraModelUpdateController::notifyPlaybackRegionContentChanged(ARA::ARAPlaybackRegionHostRef, const ARA::ARAContentTimeRange* range,
                                                                   ARA::ContentUpdateScopes scopeFlags) noexcept
 {
-    LOGI() << "ARA: playback region content changed, range " << (range ? range->start : 0.0) << "+" << (range ? range->duration : 0.0)
+    LOGD() << "ARA: playback region content changed, range " << (range ? range->start : 0.0) << "+" << (range ? range->duration : 0.0)
            << (range ? "" : " (all)") << ", scope flags " << static_cast<unsigned>(static_cast<ARA::ARAContentUpdateFlags>(scopeFlags));
 }
 
 void AraModelUpdateController::notifyDocumentDataChanged() noexcept
 {
-    LOGI() << "ARA: document data changed";
+    LOGD() << "ARA: document data changed";
 }
 
 // ---- AraArchivingController ----
