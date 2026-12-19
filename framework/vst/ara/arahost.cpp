@@ -63,10 +63,11 @@ private:
     muse::audio::AudioResourceId m_id;
 };
 
-std::string factoryIdOf(const ARA::ARAFactory* factory)
-{
-    return factory->factoryID ? std::string(factory->factoryID) : std::string();
 }
+
+bool muse::vst::ara::araFactoryIdUsable(const ARA::ARAFactory* factory)
+{
+    return factory && factory->factoryID && factory->factoryID[0] != '\0';
 }
 
 AraHost::AraHost() = default;
@@ -297,6 +298,12 @@ bool AraHost::bindToDocument(const AraBindContext& context, const PluginComponen
         return fail("no common API generation");
     }
 
+    // A factory without an ID is not bound: checked before ARA is initialised for it
+    if (!araFactoryIdUsable(factory)) {
+        LOGW() << "ARA host: the ARA factory of " << context.resourceId << " has a null or empty factory ID: plain";
+        return fail("factory ID null or empty");
+    }
+
     PluginModulePtr module = modulesRepo() ? modulesRepo()->pluginModule(context.resourceId) : nullptr;
 
     // O1: initialisation, controller creation and bind run inside the load guard
@@ -304,7 +311,7 @@ bool AraHost::bindToDocument(const AraBindContext& context, const PluginComponen
 
     initialiseFactory(factory, module);
 
-    const std::pair<AraDocumentId, std::string> controllerKey { documentId, factoryIdOf(factory) };
+    const ControllerKey controllerKey { documentId, factory };
     AraDocumentControllerPtr controller;
     auto cit = m_controllers.find(controllerKey);
     if (cit != m_controllers.end()) {
@@ -358,7 +365,7 @@ void AraHost::onRelease(const PluginComponentPtr& component)
         return;
     }
 
-    const std::pair<AraDocumentId, std::string> controllerKey = bit->second;
+    const ControllerKey controllerKey = bit->second;
     m_boundTo.erase(bit);
 
     auto cit = m_controllers.find(controllerKey);
@@ -368,7 +375,7 @@ void AraHost::onRelease(const PluginComponentPtr& component)
     }
 }
 
-void AraHost::destroyIfPossible(const std::pair<AraDocumentId, std::string>& key)
+void AraHost::destroyIfPossible(const ControllerKey& key)
 {
     auto it = m_controllers.find(key);
     if (it != m_controllers.end() && it->second->canBeDestroyed()) {
@@ -380,7 +387,7 @@ void AraHost::destroyIfPossible(const std::pair<AraDocumentId, std::string>& key
 
 void AraHost::onDocumentClosed(const AraDocumentId& documentId)
 {
-    std::vector<std::pair<AraDocumentId, std::string> > keys;
+    std::vector<ControllerKey> keys;
     for (auto& [key, controller] : m_controllers) {
         if (key.first == documentId) {
             controller->setDocumentClosed();
@@ -395,8 +402,7 @@ void AraHost::onDocumentClosed(const AraDocumentId& documentId)
 
 void AraHost::initialiseFactory(const ARA::ARAFactory* factory, const PluginModulePtr& module)
 {
-    const std::string id = factoryIdOf(factory);
-    if (m_initialisedFactories.count(id) != 0) {
+    if (m_initialisedFactories.count(factory) != 0) {
         return;
     }
 
@@ -409,13 +415,13 @@ void AraHost::initialiseFactory(const ARA::ARAFactory* factory, const PluginModu
     factory->initializeARAWithConfiguration(&config);
 
     // The module stays loaded until uninitializeARA()
-    m_initialisedFactories[id] = { module, factory };
+    m_initialisedFactories[factory] = module;
 }
 
 void AraHost::uninitialiseFactories()
 {
-    for (auto& [id, entry] : m_initialisedFactories) {
-        entry.second->uninitializeARA();
+    for (auto& [factory, module] : m_initialisedFactories) {
+        factory->uninitializeARA();
     }
     m_initialisedFactories.clear();
 }

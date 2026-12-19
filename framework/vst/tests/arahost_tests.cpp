@@ -506,3 +506,19 @@ TEST_F(Vst_AraHostTests, DeinitWithAPendingBindClearsTheHooks)
 
     shutdown(host);
 }
+
+TEST(Vst_AraFactoryIdTests, NullOrEmptyFactoryIdIsNotUsable)
+{
+    ARA::ARAFactory factory {};
+
+    factory.factoryID = nullptr;
+    EXPECT_FALSE(araFactoryIdUsable(&factory));
+
+    factory.factoryID = "";
+    EXPECT_FALSE(araFactoryIdUsable(&factory));
+
+    factory.factoryID = "x";
+    EXPECT_TRUE(araFactoryIdUsable(&factory));
+
+    EXPECT_FALSE(araFactoryIdUsable(nullptr));
+}

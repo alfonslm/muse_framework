@@ -84,14 +84,17 @@ private:
     //! unbinds it from its controller; destroys that controller when canBeDestroyed() (S9)
     void onRelease(const PluginComponentPtr& component);
 
-    //! initializeARAWithConfiguration once per factory, process-wide, keyed by the factory ID string
-    //! (not by Module object)
+    //! initializeARAWithConfiguration once per factory, process-wide, keyed by the factory pointer
+    //! (not by Module object, and not by the factory ID string, which a plug-in may leave null or share)
     void initialiseFactory(const ARA::ARAFactory* factory, const PluginModulePtr& module);
     void uninitialiseFactories();
 
     //! documentClosed: marks that document's controllers closed and destroys those with no bound
     //! instances left; the others go with their last instance (S9)
     void onDocumentClosed(const AraDocumentId& documentId);
+
+    //! (document, live factory)
+    using ControllerKey = std::pair<AraDocumentId, const ARA::ARAFactory*>;
 
     //! A bind waiting for its track's document. The timer is single-shot and runs the bind timeout.
     struct PendingBind {
@@ -107,7 +110,7 @@ private:
     bool bindToDocument(const AraBindContext& context, const PluginComponentPtr& component, const AraDocumentId& documentId,
                         IAraDocumentModel& model);
     void onTrackAnnounced(muse::audio::TrackId trackId);
-    void destroyIfPossible(const std::pair<AraDocumentId, std::string>& key);
+    void destroyIfPossible(const ControllerKey& key);
 
     //! Posts the poster's functions to main; created first, so that it is destroyed last: it outlives
     //! every controller
@@ -115,13 +118,17 @@ private:
     std::chrono::milliseconds m_bindTimeout { 2000 };
     bool m_initialised = false;
 
-    //! (document, factory ID) -> controller
-    std::map<std::pair<AraDocumentId, std::string>, AraDocumentControllerPtr> m_controllers;
-    //! factory ID -> (module that keeps the code loaded, factory)
-    std::map<std::string, std::pair<PluginModulePtr, const ARA::ARAFactory*> > m_initialisedFactories;
+    //! (document, factory) -> controller
+    std::map<ControllerKey, AraDocumentControllerPtr> m_controllers;
+    //! factory -> module that keeps the code loaded
+    std::map<const ARA::ARAFactory*, PluginModulePtr> m_initialisedFactories;
     //! Binds waiting for their track, by component (cancelled by onRelease and deinit)
     std::map<Steinberg::Vst::IComponent*, PendingBind> m_pending;
     //! Bound component -> its controller and key in m_controllers, kept for the release
-    std::map<Steinberg::Vst::IComponent*, std::pair<AraDocumentId, std::string> > m_boundTo;
+    std::map<Steinberg::Vst::IComponent*, ControllerKey> m_boundTo;
 };
+
+//! For tests: false when the factory has a null or empty factoryID. Such a factory is not bound (plain): ARA's
+//! factory ID is what the plug-in's identity and persistence rest on.
+bool araFactoryIdUsable(const ARA::ARAFactory* factory);
 }
