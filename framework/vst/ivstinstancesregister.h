@@ -43,7 +43,7 @@ public:
     virtual IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                           const muse::audio::TrackId trackId,
                                                           const muse::audio::AudioFxChainOrder chainOrder,
-                                                          const std::optional<ara::AraBindContext>& araContext = std::nullopt) = 0;
+                                                          const std::optional<ara::AraBindContext>& araContext) = 0;
 
     virtual IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                 const muse::audio::AudioFxChainOrder chainOrder) = 0;

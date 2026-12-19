@@ -41,7 +41,7 @@ public:
 
     IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId, const muse::audio::TrackId trackId,
                                                   const muse::audio::AudioFxChainOrder chainOrder,
-                                                  const std::optional<ara::AraBindContext>& araContext = std::nullopt) override;
+                                                  const std::optional<ara::AraBindContext>& araContext) override;
 
     IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                         const muse::audio::AudioFxChainOrder chainOrder) override;
