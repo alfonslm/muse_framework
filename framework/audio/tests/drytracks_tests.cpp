@@ -557,7 +557,11 @@ protected:
 
         RetVal<SoundTrackResult> result;
         result.ret = make_ret(Ret::Code::UnknownError);
-        m_context->saveSoundTracks(targets, floatWav(), SoundTracksExportOptions {})
+        //! The fake instrument plays without notes, so it has no first note: with the default option the
+        //! writer would never process it (see ParallelSoundTrackWriter::write)
+        SoundTracksExportOptions options;
+        options.idleUntilFirstNote = false;
+        m_context->saveSoundTracks(targets, floatWav(), options)
         .onResolve(nullptr, [&result](const RetVal<SoundTrackResult>& r) {
             result = r;
         });
