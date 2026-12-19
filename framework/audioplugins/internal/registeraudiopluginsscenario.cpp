@@ -161,6 +161,7 @@ PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) c
     // one binary path can host several plugin ids (shell bundles)
     std::map<io::path_t, std::vector<AudioPluginState> > registered;
     std::map<io::path_t, std::vector<PluginMeta> > validatedMetas;
+    // FontDaw: the Validated entries of each path, kept for a failed re-read
     std::map<io::path_t, AudioPluginInfoList> validatedInfos;
     for (const auto& info : knownPluginsRegister()->pluginInfoList()) {
         registered[info.path].push_back(info.state);
@@ -202,7 +203,7 @@ PluginScanResult RegisterAudioPluginsScenario::scanPlugins(Progress* progress) c
             } else if (needsRereading(validatedMetas[path])) {
                 // a reader that now reads more than the stored entries hold asks to read them again
                 result.newPluginPaths.push_back(path);
-                // keep the old entries: a failed re-read must not cost a Validated plugin
+                // FontDaw: keep the old entries: a failed re-read must not cost a Validated plugin
                 result.rereadEntries[path] = validatedInfos[path];
             }
             registered.erase(it);
@@ -242,6 +243,7 @@ Ret RegisterAudioPluginsScenario::updatePluginsRegistry()
     TRACEFUNC;
 
     PluginScanResult result = scanPlugins();
+    // FontDaw: failed re-reads keep their Validated entries (failedScanInfos)
     m_rereadEntries = result.rereadEntries;
 
     Ret ret = knownPluginsRegister()->setPluginsState(result.missingPluginPaths, AudioPluginState::Missing);
@@ -251,6 +253,7 @@ Ret RegisterAudioPluginsScenario::updatePluginsRegistry()
     }
 
     ret = registerNewPlugins(result.newPluginPaths, /*validate*/ true);
+    // FontDaw: see above
     m_rereadEntries.clear();
     if (!ret) {
         LOGE() << "Failed to register new plugins: " << ret.toString();
@@ -329,7 +332,7 @@ AudioPluginInfoList RegisterAudioPluginsScenario::scanResult(const io::path_t& p
         } else {
             LOGE() << "Could not read scan result for " << pluginPath.toStdString() << ": " << res.ret.toString();
         }
-        // an empty result of a re-read counts as a failure; for a new path it stays as it was
+        // FontDaw: an empty result of a re-read counts as a failure; for a new path it stays as it was
         if (res.ret && res.val.empty() && m_rereadEntries.find(pluginPath) != m_rereadEntries.end()) {
             fileSystem()->remove(resultFile);
             return failedScanInfos(pluginPath, code);
@@ -339,9 +342,11 @@ AudioPluginInfoList RegisterAudioPluginsScenario::scanResult(const io::path_t& p
     }
 
     fileSystem()->remove(resultFile);
+    // FontDaw: a failed re-read keeps the Validated entries instead of an Error entry
     return failedScanInfos(pluginPath, code);
 }
 
+// FontDaw: the entries to register when a scan or re-read of a path failed
 AudioPluginInfoList RegisterAudioPluginsScenario::failedScanInfos(const io::path_t& pluginPath, int failCode) const
 {
     const auto it = m_rereadEntries.find(pluginPath);

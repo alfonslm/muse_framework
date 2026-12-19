@@ -39,7 +39,7 @@ public:
     //! A reader that learnt to read more than an earlier scan stored can ask for an entry to be read again
     virtual bool needsRereading(const PluginMeta& meta) const { (void)meta; return false; }
 
-    //! The re-read of this entry failed; mark it so that needsRereading() is false for it from now on
+    //! FontDaw: the re-read of this entry failed; mark it so that needsRereading() is false for it from now on
     virtual void markRereadFailed(PluginMeta& meta) const { (void)meta; }
 };
 

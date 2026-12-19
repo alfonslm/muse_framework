@@ -24,11 +24,13 @@
 
 #include <memory>
 
+// FontDaw: for MUSE_MODULE_VST_ARA
 #include "muse_framework_config.h"
 
 #include "modularity/imodulesetup.h"
 
 namespace muse::vst {
+// FontDaw: the ARA host, built only with MUSE_MODULE_VST_ARA
 #ifdef MUSE_MODULE_VST_ARA
 namespace ara {
 class AraHost;
@@ -40,6 +42,7 @@ class VstInstancesRegister;
 class VSTModule : public modularity::IModuleSetup
 {
 public:
+    // FontDaw: out of line, for the AraHost member
     VSTModule();
     ~VSTModule();
 
@@ -56,6 +59,7 @@ private:
     std::shared_ptr<VstConfiguration> m_configuration;
     std::shared_ptr<VstModulesRepository> m_pluginModulesRepo;
     std::shared_ptr<VstInstancesRegister> m_pluginInstancesRegister;
+    // FontDaw: the ARA host
 #ifdef MUSE_MODULE_VST_ARA
     std::unique_ptr<ara::AraHost> m_araHost;
 #endif

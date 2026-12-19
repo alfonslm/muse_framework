@@ -21,13 +21,13 @@
  */
 #pragma once
 
-#include <optional>
+#include <optional> // FontDaw: the ARA bind context
 
 #include "modularity/imoduleinterface.h"
 #include "audio/common/audiotypes.h"
 
 #include "vsttypes.h"
-#include "ara/arabindhook.h"
+#include "ara/arabindhook.h" // FontDaw
 
 namespace muse::vst {
 class IVstInstancesRegister : MODULE_GLOBAL_INTERFACE
@@ -43,7 +43,7 @@ public:
     virtual IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                           const muse::audio::TrackId trackId,
                                                           const muse::audio::AudioFxChainOrder chainOrder,
-                                                          const std::optional<ara::AraBindContext>& araContext) = 0;
+                                                          const std::optional<ara::AraBindContext>& araContext) = 0; // FontDaw: ARA
 
     virtual IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                 const muse::audio::AudioFxChainOrder chainOrder) = 0;

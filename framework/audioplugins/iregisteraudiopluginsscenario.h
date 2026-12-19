@@ -22,7 +22,7 @@
 
 #pragma once
 
-#include <map>
+#include <map> // FontDaw: PluginScanResult::rereadEntries
 
 #include "modularity/imoduleinterface.h"
 
@@ -36,7 +36,7 @@ struct PluginScanResult {
     io::paths_t newPluginPaths;      // not in cache, or back after Missing; validated via subprocess
     io::paths_t missingPluginPaths;  // in cache but not found by any scanner
 
-    // Validated entries of the paths in newPluginPaths that are only there because a reader asked for a re-read.
+    // FontDaw: Validated entries of the paths in newPluginPaths that are only there because a reader asked for a re-read.
     // If the re-read fails, these are registered again instead of an Error entry.
     std::map<io::path_t, AudioPluginInfoList> rereadEntries;
 };

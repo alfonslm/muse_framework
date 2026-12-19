@@ -24,6 +24,7 @@
 
 #include "vstfxprocessor.h"
 
+// FontDaw: the ARA bind context of a track effect
 #include "../../ara/arabindcontext.h"
 
 #include "defer.h"
@@ -75,6 +76,7 @@ IFxProcessorPtr VstFxResolver::createTrackFx(const TrackId trackId, const AudioF
         return nullptr;
     }
 
+    // FontDaw: the ARA bind context goes along
     IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(
         fxParams.resourceMeta.id, trackId, fxParams.chainOrder,
         ara::makeAraBindContext(fxParams.resourceMeta.id, trackId, fxParams, m_creatingCopy));
@@ -85,6 +87,7 @@ IFxProcessorPtr VstFxResolver::createTrackFx(const TrackId trackId, const AudioF
     return fx;
 }
 
+// FontDaw: marks the effects of an export copy, which are never bound to ARA
 std::vector<IFxProcessorPtr> VstFxResolver::createFxListCopy(const TrackId copyId, const AudioFxChain& fxChain,
                                                              const OutputSpec& outputSpec)
 {

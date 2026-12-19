@@ -45,6 +45,7 @@ using namespace muse::async;
 static VstPluginInstanceId s_lastId = 0;
 static std::atomic_bool s_isShuttingDown = false;
 
+// FontDaw: the ARA hooks, set by AraHost (none without ARA)
 namespace {
 struct AraHooks {
     ara::AraBindHook bind;
@@ -154,7 +155,7 @@ void VstPluginInstance::releaseResources(Resources& resources)
                 component->setActive(false);
             }
 
-            //! Cancels a pending ARA bind or unbinds a bound one (M1); nothing is set without ARA
+            //! FontDaw: cancels a pending ARA bind or unbinds a bound one (M1); nothing is set without ARA
             const ara::AraReleaseHook releaseHook = araHooks().release;
             if (releaseHook) {
                 releaseHook(component);
@@ -373,7 +374,7 @@ void VstPluginInstance::load()
             return;
         }
 
-        //! ARA mode: bind the component to its document before anything else touches it (A3). Only a
+        //! FontDaw: ARA mode: bind the component to its document before anything else touches it (A3). Only a
         //! track effect with araMode that is not an export copy asks; every other instance loads
         //! synchronously, as before. The hook may answer at once or later, on main.
         const ara::AraBindHook bindHook = araHooks().bind;
@@ -396,6 +397,7 @@ void VstPluginInstance::load()
     }, threadSecurer()->mainThreadId());
 }
 
+// FontDaw: the rest of load(), split out so that an ARA bind can finish it later
 void VstPluginInstance::continueLoad(std::optional<bool> bound)
 {
     ONLY_MAIN_THREAD(threadSecurer);
@@ -441,6 +443,7 @@ void VstPluginInstance::continueLoad(std::optional<bool> bound)
     m_loadingCompleted.notify();
 }
 
+// FontDaw: the ARA hooks and bind context
 void VstPluginInstance::setAraHooks(ara::AraBindHook bind, ara::AraReleaseHook release)
 {
     araHooks().bind = std::move(bind);
@@ -487,7 +490,7 @@ void VstPluginInstance::syncControllerToComponentState()
 
 void VstPluginInstance::rescanParams()
 {
-    //! The host's keys of the insert, "araMode" among them, survive a state report (withPluginState); ARA mode
+    //! FontDaw: the host's keys of the insert, "araMode" among them, survive a state report (withPluginState); ARA mode
     //! changes only by removing and re-adding the insert.
     ONLY_MAIN_THREAD(threadSecurer);
 

@@ -51,7 +51,7 @@ IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterFxPlugin(const muse::
 {
     std::shared_ptr<VstPluginInstance> instance = std::make_shared<VstPluginInstance>(resourceId);
 
-    //! NOTE: only track effects get a context; master effects and instruments are never bound (S3)
+    //! FontDaw: only track effects get a context; master effects and instruments are never bound (S3)
     if (araContext) {
         instance->setAraBindContext(*araContext);
     }

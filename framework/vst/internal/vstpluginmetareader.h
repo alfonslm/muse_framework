@@ -33,6 +33,7 @@ public:
     bool canReadMeta(const io::path_t& pluginPath) const override;
     RetVal<muse::audioplugins::PluginMetaList> readMeta(const io::path_t& pluginPath) const override;
     bool needsRereading(const audioplugins::PluginMeta& meta) const override;
+    // FontDaw: a failed re-read is marked, so that it is not asked for again
     void markRereadFailed(audioplugins::PluginMeta& meta) const override;
 };
 }
