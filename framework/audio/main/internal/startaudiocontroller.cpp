@@ -31,6 +31,7 @@
 #include "audio/common/alignmentbuffer.h"
 #include "audio/common/audioclock.h"
 #include "audio/common/outputlatency.h"
+#include "audio/common/audiodropouts.h"
 
 #include "audio/engine/platform/general/generalaudioworker.h"
 
@@ -156,6 +157,10 @@ void StartAudioController::startAudioProcessing(const IApplication::RunMode& mod
         const size_t requiredSamplesTotal = m_requiredSamplesTotal;
         const bool useAlignBuffer = driverSamplesTotal < requiredSamplesTotal;
 
+        //! FontDaw (FD-284): the size the driver delivered; like procSamplesPerChannel below,
+        //! this assumes 2 channels
+        AudioDropouts::reportDeliveredSamples(static_cast<uint32_t>(driverSamplesTotal / 2));
+
         // process metrics
         size_t procSamplesTotal = 0;
         size_t procSamplesPerChannel = 0;
@@ -242,6 +247,14 @@ void StartAudioController::startAudioProcessing(const IApplication::RunMode& mod
 
         if (shouldMeasureInputLag) {
             measureInputLag(procDest, procSamplesTotal);
+        }
+
+        //! FontDaw (FD-284): a late block, measured against the driver block's own length (not the engine's,
+        //! which is longer with the alignment buffer); a block that waited on an operation is not counted
+        const bool waited = AudioDropouts::takeBlockWaited();
+        if (!waited && AudioDropouts::isLateBlock(steadyClockNowNs() - callbackTimeNs,
+                                                  static_cast<uint32_t>(driverSamplesTotal / 2), m_outputSampleRate)) {
+            AudioDropouts::countLateBlock();
         }
     };
 
