@@ -262,8 +262,6 @@ void StartAudioController::startAudioProcessing(const IApplication::RunMode& mod
 
     IAudioDriver::Spec activeSpec;
     if (mode == IApplication::RunMode::GuiApp) {
-        //! FontDaw (FD-284): the counters start from zero when the driver is opened
-        AudioDropouts::reset();
         if (!audioDriverController()->open(requiredSpec, &activeSpec)) {
             return;
         }

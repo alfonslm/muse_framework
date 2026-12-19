@@ -27,24 +27,26 @@ using namespace muse::audio;
 
 TEST(Audio_AudioDropoutsTests, Counters_Count)
 {
-    AudioDropouts::reset();
+    const uint64_t lateBefore = AudioDropouts::lateBlocks();
+    const uint64_t underrunsBefore = AudioDropouts::driverUnderruns();
     for (int i = 0; i < 3; ++i) {
         AudioDropouts::countLateBlock();
     }
     for (int i = 0; i < 2; ++i) {
         AudioDropouts::countDriverUnderrun();
     }
-    EXPECT_EQ(AudioDropouts::lateBlocks(), 3u);
-    EXPECT_EQ(AudioDropouts::driverUnderruns(), 2u);
+    EXPECT_EQ(AudioDropouts::lateBlocks() - lateBefore, 3u);
+    EXPECT_EQ(AudioDropouts::driverUnderruns() - underrunsBefore, 2u);
 
-    AudioDropouts::reset();
-    EXPECT_EQ(AudioDropouts::lateBlocks(), 0u);
-    EXPECT_EQ(AudioDropouts::driverUnderruns(), 0u);
+    //! The counters are never reset: a reader takes differences between its own readings
+    AudioDropouts::resetWindow();
+    EXPECT_EQ(AudioDropouts::lateBlocks() - lateBefore, 3u);
+    EXPECT_EQ(AudioDropouts::driverUnderruns() - underrunsBefore, 2u);
 }
 
 TEST(Audio_AudioDropoutsTests, MinDelivered_KeepsTheSmallest_AndResetsOnTake)
 {
-    AudioDropouts::reset();
+    AudioDropouts::resetWindow();
     AudioDropouts::reportDeliveredSamples(512);
     AudioDropouts::reportDeliveredSamples(256);
     AudioDropouts::reportDeliveredSamples(480);
@@ -54,13 +56,25 @@ TEST(Audio_AudioDropoutsTests, MinDelivered_KeepsTheSmallest_AndResetsOnTake)
 
 TEST(Audio_AudioDropoutsTests, MinDelivered_NoCallback_IsNoData)
 {
-    AudioDropouts::reset();
+    AudioDropouts::resetWindow();
+    EXPECT_EQ(AudioDropouts::takeMinDeliveredSamples(), 0u);
+}
+
+TEST(Audio_AudioDropoutsTests, MinDelivered_ZeroIsIgnored)
+{
+    AudioDropouts::resetWindow();
+    AudioDropouts::reportDeliveredSamples(0);
+    AudioDropouts::reportDeliveredSamples(256);
+    EXPECT_EQ(AudioDropouts::takeMinDeliveredSamples(), 256u);
+
+    AudioDropouts::resetWindow();
+    AudioDropouts::reportDeliveredSamples(0);
     EXPECT_EQ(AudioDropouts::takeMinDeliveredSamples(), 0u);
 }
 
 TEST(Audio_AudioDropoutsTests, BlockWaited_IsTakenOnce)
 {
-    AudioDropouts::reset();
+    AudioDropouts::resetWindow();
     AudioDropouts::markBlockWaited();
     EXPECT_TRUE(AudioDropouts::takeBlockWaited());
     EXPECT_FALSE(AudioDropouts::takeBlockWaited());

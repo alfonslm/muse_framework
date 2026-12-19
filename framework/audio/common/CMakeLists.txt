@@ -47,6 +47,7 @@ target_sources(muse_audio_common PRIVATE
     alignmentbuffer.h
     audioclock.h
     outputlatency.h
+    audiodropouts.h
     playbackpositionanchor.h
     playbackpositionestimator.h
 

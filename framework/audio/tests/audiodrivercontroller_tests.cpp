@@ -209,6 +209,28 @@ protected:
         .WillByDefault(Return(deviceId));
     }
 
+    //! FontDaw (FD-282): while refuse is true every open of the driver fails and blanks its spec, as a real
+    //! driver may; afterwards it opens as the fixture's default does
+    void openOrRefuse(Driver& driver, const bool& refuse)
+    {
+        Driver* d = &driver;
+        ON_CALL(*d->mock, open(_, _))
+        .WillByDefault(Invoke([d, &refuse](const IAudioDriver::Spec& spec, IAudioDriver::Spec* activeSpec) {
+            if (refuse) {
+                d->opened = false;
+                d->activeSpec = IAudioDriver::Spec();
+                return false;
+            }
+            d->opened = true;
+            d->activeSpec = spec;
+            if (activeSpec) {
+                *activeSpec = spec;
+            }
+            d->activeSpecChanged.send(spec);
+            return true;
+        }));
+    }
+
     void notifyDevicesChanged(Driver& driver)
     {
         driver.availableOutputDevicesChanged.notify();
@@ -1743,22 +1765,7 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropThenEveryOpenFai
 
     //! [GIVEN] Every open fails (and blanks the spec, as a real driver may)
     bool refuseAll = true;
-    Driver* d = m_currentDriver.get();
-    ON_CALL(*d->mock, open(_, _))
-    .WillByDefault(Invoke([d, &refuseAll](const IAudioDriver::Spec& spec, IAudioDriver::Spec* activeSpec) {
-        if (refuseAll) {
-            d->opened = false;
-            d->activeSpec = IAudioDriver::Spec();
-            return false;
-        }
-        d->opened = true;
-        d->activeSpec = spec;
-        if (activeSpec) {
-            *activeSpec = spec;
-        }
-        d->activeSpecChanged.send(spec);
-        return true;
-    }));
+    openOrRefuse(*m_currentDriver, refuseAll);
 
     //! [WHEN] The device list changes: the override and the saved size are refused, so are the default device
     //! and the (absent) fallback driver
@@ -1777,6 +1784,51 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropThenEveryOpenFai
 
     //! [WHEN] The device list changes again
     notifyDevicesChanged(*m_currentDriver);
+
+    //! [THEN] The driver runs at the saved size
+    EXPECT_TRUE(m_controller->isOpened());
+    EXPECT_THAT(m_controller->activeSpec(), SpecIs(HEADPHONES, savedOutput));
+}
+
+//! FontDaw (FD-282): the same when the fallback goes to the default driver, which fails as well; the
+//! controller then runs on the default driver, and its next reopen must use the saved size
+TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropThenDefaultDriverFails_NextReopenUsesSavedSize)
+{
+    //! [GIVEN] A default driver other than the current one (the fixture's), and the headphones opened with
+    //! an override
+    ON_CALL(*m_configuration, defaultAudioDriverName())
+    .WillByDefault(Return(DEFAULT_DRIVER_NAME));
+    ON_CALL(*m_configuration, defaultOutputSpec())
+    .WillByDefault(Return(DEFAULT_OUTPUT_SPEC));
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
+    givenOpened(HEADPHONES);
+    ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
+    async::processMessages();
+
+    //! [GIVEN] Every open of both drivers fails
+    bool refuseAll = true;
+    openOrRefuse(*m_currentDriver, refuseAll);
+    openOrRefuse(*m_defaultDriver, refuseAll);
+
+    //! [WHEN] The device list changes: the override and the saved size are refused, so are the default
+    //! device and the default driver
+    notifyDevicesChanged(*m_currentDriver);
+
+    //! [THEN] The override is dropped, and the driver is closed with the retry pending
+    EXPECT_FALSE(m_controller->bufferSizeOverride().has_value());
+    EXPECT_FALSE(m_controller->isOpened());
+
+    //! [GIVEN] The default driver accepts again
+    refuseAll = false;
+
+    //! [THEN] The reopen, on the default driver (the controller's driver after the failed switch), is on
+    //! the last valid device at the saved size, not at the dropped override's
+    const OutputSpec savedOutput = withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE);
+    EXPECT_CALL(*m_defaultDriver->mock, open(SpecIs(HEADPHONES, savedOutput), _));
+
+    //! [WHEN] The device list of the default driver changes
+    notifyDevicesChanged(*m_defaultDriver);
 
     //! [THEN] The driver runs at the saved size
     EXPECT_TRUE(m_controller->isOpened());
@@ -1922,5 +1974,39 @@ TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_StaleDropIsNotDelive
     //! [THEN] The stale reason is not delivered, and the newer override stays
     EXPECT_TRUE(m_drops.empty());
     EXPECT_EQ(m_controller->bufferSizeOverride(), std::optional<samples_t>(newSize));
+}
+
+//! FontDaw (FD-282): a queued drop is not delivered when the override was set and cleared again before it
+//! arrived. At delivery time has_value() is false, as for a real drop: only the generation tells them apart
+TEST_F(Audio_AudioDriverControllerTests, BufferSizeOverride_DropThenSetAndClear_DeliversNothing)
+{
+    //! [GIVEN] The headphones are opened with an override
+    ON_CALL(*m_configuration, desiredOutputSpec())
+    .WillByDefault(Return(withBufferSize(DESIRED_OUTPUT_SPEC, SAVED_SIZE)));
+    givenOpened(HEADPHONES);
+    ASSERT_TRUE(m_controller->setBufferSizeOverride(OVERRIDE_SIZE));
+    async::processMessages();
+    m_currentDriver->activeSpec.output = DESIRED_OUTPUT_SPEC;
+
+    //! [GIVEN] The headphones refuse the override now, but take any other size
+    const OutputSpec overrideOutput = withBufferSize(DESIRED_OUTPUT_SPEC, OVERRIDE_SIZE);
+    ON_CALL(*m_currentDriver->mock, open(SpecIs(HEADPHONES, overrideOutput), _))
+    .WillByDefault(Return(false));
+
+    subscribeDrops();
+
+    //! [WHEN] The device list changes: the override is dropped and the reason queued
+    m_currentDriver->availableOutputDevicesChanged.notify();
+    async::processMessages();
+    ASSERT_FALSE(m_controller->bufferSizeOverride().has_value());
+
+    //! [WHEN] A new override is set and cleared again before the queued reason arrives
+    ASSERT_TRUE(m_controller->setBufferSizeOverride(64));
+    ASSERT_TRUE(m_controller->setBufferSizeOverride(std::nullopt));
+    EXPECT_FALSE(m_controller->bufferSizeOverride().has_value());
+    async::processMessages();
+
+    //! [THEN] The stale reason is not delivered
+    EXPECT_TRUE(m_drops.empty());
 }
 }

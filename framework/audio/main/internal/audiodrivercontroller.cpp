@@ -59,8 +59,8 @@ void AudioDriverController::setNewDriver(IAudioDriverPtr newDriver)
     //! NOTE The latency measured by the previous driver is not relevant anymore
     //! (and the new driver might not measure it at all)
     OutputLatency::reset();
-    //! FontDaw (FD-284): the dropouts of the previous driver are not relevant either
-    AudioDropouts::reset();
+    //! FontDaw (FD-284): the window values of the previous driver are not relevant; the counters keep counting
+    AudioDropouts::resetWindow();
 
     if (m_audioDriver) {
         // subscribe
@@ -215,11 +215,8 @@ bool AudioDriverController::open(const IAudioDriver::Spec& spec, IAudioDriver::S
         }
     }
     if (!ok) {
-        // reset to default device; without the override (at the saved size)
+        // reset to default device; without the override (openSpec is already at the saved size if one was set)
         IAudioDriver::Spec defaultDeviceSpec = openSpec;
-        if (m_bufferSizeOverride) {
-            defaultDeviceSpec.output.samplesPerChannel = savedBufferSize();
-        }
         defaultDeviceSpec.deviceId = fallbackOutputDevice();
         LOGW() << "Failed to open device: " << openSpec.deviceId << ", falling back to default: " << defaultDeviceSpec.deviceId;
         ok = m_audioDriver->open(defaultDeviceSpec, activeSpec);

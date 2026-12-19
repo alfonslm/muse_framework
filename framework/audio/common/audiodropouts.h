@@ -27,9 +27,15 @@ namespace muse::audio {
 //! FontDaw (FD-284): dropouts and the delivered block size, counted by the audio driver callback and the
 //! drivers, read by the app on the main thread. Process wide (one output device), lock-free, as OutputLatency.
 //! Everything here is safe to call from the audio thread: only relaxed atomics, no allocation, no locks.
+//! The two counters can see the same dropout (a late block can also cause an ALSA underrun), so a reader
+//! takes the larger of the two increases since its last reading, not the sum.
 class AudioDropouts
 {
 public:
+    static_assert(std::atomic<uint64_t>::is_always_lock_free);
+    static_assert(std::atomic<uint32_t>::is_always_lock_free);
+    static_assert(std::atomic<bool>::is_always_lock_free);
+
     //! Audio thread: a callback that took longer than the driver block it filled
     static void countLateBlock()
     {
@@ -55,6 +61,9 @@ public:
     //! Audio thread: the size the driver delivered in this callback (samples per channel); the minimum is kept
     static void reportDeliveredSamples(uint32_t samplesPerChannel)
     {
+        if (samplesPerChannel == 0) {
+            return; // 0 would read as "no data" and hide the real minimum
+        }
         std::atomic<uint32_t>& m = minDelivered();
         uint32_t cur = m.load(std::memory_order_relaxed);
         while (samplesPerChannel < cur
@@ -93,11 +102,10 @@ public:
         return elapsedNs > deadlineNs;
     }
 
-    //! When the driver is opened or closed
-    static void reset()
+    //! Called when a driver is set. The counters are monotonic for the whole process and never reset: a reader
+    //! takes differences between its own readings, and a reset would make the unsigned difference wrap.
+    static void resetWindow()
     {
-        lateCount().store(0, std::memory_order_relaxed);
-        underrunCount().store(0, std::memory_order_relaxed);
         minDelivered().store(EMPTY, std::memory_order_relaxed);
         waited().store(false, std::memory_order_relaxed);
     }
