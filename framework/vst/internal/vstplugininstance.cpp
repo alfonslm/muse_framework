@@ -321,6 +321,12 @@ VstPluginInstanceId VstPluginInstance::id() const
 void VstPluginInstance::load()
 {
     Async::call(this, [this]() {
+        //! FontDaw: keeps the instance alive for the run of this call (load() is only called on a shared_ptr-owned instance)
+        auto self = weak_from_this().lock();
+        if (!self) {
+            return;
+        }
+
         ONLY_MAIN_THREAD(threadSecurer);
 
         const bool traced = trace::isEnabled();
