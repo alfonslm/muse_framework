@@ -93,6 +93,7 @@ private:
     void updateOutputSpec();
     void dropBufferSizeOverride(BufferSizeOverrideDropReason reason); // FontDaw (FD-282)
     samples_t savedBufferSize() const; // FontDaw (FD-282)
+    void setOverrideValue(std::optional<samples_t> samples); // FontDaw (FD-282)
 
     IAudioDriver::Callback m_callback;
     IAudioTaskSchedulerPtr m_audioTaskScheduler;
@@ -109,6 +110,8 @@ private:
 
     //! FontDaw (FD-282): used for every open while set, never saved
     std::optional<samples_t> m_bufferSizeOverride;
+    //! FontDaw (FD-282): counts every write of the override; a queued drop notice checks it is still current
+    uint64_t m_bufferSizeOverrideGeneration = 0;
     async::Channel<BufferSizeOverrideDropReason> m_bufferSizeOverrideDropped;
     //! FontDaw (FD-282): the override was cleared while the driver was closed; the next reopen uses the saved size
     bool m_restoreSavedSizeOnReopen = false;

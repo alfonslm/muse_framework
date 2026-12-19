@@ -26,6 +26,7 @@
 
 #include "audio/common/audiosanitizer.h"
 #include "audio/common/audioerrors.h"
+#include "audio/common/audiodropouts.h"
 
 #include "audiocontext.h"
 
@@ -243,12 +244,16 @@ samples_t AudioEngine::process(float* buffer, samples_t samplesPerChannel, int64
     }
     case OperationType::QuickOperation: {
         // wait
+        //! FontDaw (FD-284): this block waited on an operation, it is not a dropout of the callback
+        AudioDropouts::markBlockWaited();
         LOGD() << "wait end of quick operation";
         std::scoped_lock<std::mutex> lock(m_quickOperationWaitMutex);
         m_mixer->process(buffer, samplesPerChannel);
         return samplesPerChannel;
     }
     case OperationType::LongOperation: {
+        //! FontDaw (FD-284): silenced by an operation, not a dropout of the callback
+        AudioDropouts::markBlockWaited();
         return 0;
     }
     }
