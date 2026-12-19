@@ -21,6 +21,7 @@
 #include "arahostinterfaces.h"
 
 #include <atomic>
+#include <cmath>
 
 #include <QMetaObject>
 
@@ -232,6 +233,11 @@ void AraPlaybackController::requestStopPlayback() noexcept
 
 void AraPlaybackController::requestSetPlaybackPosition(ARA::ARATimePosition timePosition) noexcept
 {
+    if (!std::isfinite(timePosition)) {
+        LOGW() << "ARA: a non-finite playback position was requested, dropped";
+        return;
+    }
+
     AraPlaybackRequest r;
     r.kind = AraPlaybackRequest::Kind::SetPosition;
     r.start = timePosition;
@@ -240,6 +246,11 @@ void AraPlaybackController::requestSetPlaybackPosition(ARA::ARATimePosition time
 
 void AraPlaybackController::requestSetCycleRange(ARA::ARATimePosition startTime, ARA::ARATimeDuration duration) noexcept
 {
+    if (!std::isfinite(startTime) || !std::isfinite(duration) || duration < 0.0) {
+        LOGW() << "ARA: an invalid cycle range (non-finite or negative duration) was requested, dropped";
+        return;
+    }
+
     AraPlaybackRequest r;
     r.kind = AraPlaybackRequest::Kind::SetCycleRange;
     r.start = startTime;

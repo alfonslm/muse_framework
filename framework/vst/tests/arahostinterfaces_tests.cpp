@@ -22,8 +22,11 @@
 
 #include <QCoreApplication>
 
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <thread>
+#include <vector>
 
 #include "vst/ara/arahostinterfaces.h"
 
@@ -214,6 +217,36 @@ TEST_F(Vst_AraHostInterfacesTests, PlaybackRequestFromThreadIsDeliveredOnMain)
     EXPECT_EQ(delivered[3].kind, AraPlaybackRequest::Kind::EnableCycle);
     EXPECT_TRUE(delivered[3].enable);
     EXPECT_EQ(delivered[4].kind, AraPlaybackRequest::Kind::Stop);
+}
+
+TEST_F(Vst_AraHostInterfacesTests, NonFinitePlaybackValuesAreDropped)
+{
+    AraMainThreadPoster poster;
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+
+    std::vector<AraPlaybackRequest> delivered;
+    AraPlaybackController controller(poster, [&](const AraPlaybackRequest& r) {
+        delivered.push_back(r);
+    });
+
+    controller.requestSetPlaybackPosition(nan);
+    controller.requestSetPlaybackPosition(inf);
+    controller.requestSetPlaybackPosition(-inf);
+    controller.requestSetCycleRange(nan, 1.0);
+    controller.requestSetCycleRange(1.0, inf);
+    controller.requestSetCycleRange(1.0, -1.0);
+    QCoreApplication::processEvents();
+    EXPECT_TRUE(delivered.empty());
+
+    controller.requestSetPlaybackPosition(4.5);
+    controller.requestSetCycleRange(1.0, 0.0);
+    QCoreApplication::processEvents();
+
+    ASSERT_EQ(delivered.size(), 2u);
+    EXPECT_EQ(delivered[0].kind, AraPlaybackRequest::Kind::SetPosition);
+    EXPECT_EQ(delivered[0].start, 4.5);
+    EXPECT_EQ(delivered[1].kind, AraPlaybackRequest::Kind::SetCycleRange);
 }
 
 TEST_F(Vst_AraHostInterfacesTests, PlaybackRequestAfterControllerDestroyedIsDropped)
