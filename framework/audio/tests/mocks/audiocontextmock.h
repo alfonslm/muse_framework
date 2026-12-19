@@ -58,6 +58,8 @@ public:
     MOCK_METHOD(void, setControlParams, (const TrackId, const ControlParams&), (override));
     MOCK_METHOD(void, setFxChainParams, (const TrackId, const AudioFxChain&), (override));
     MOCK_METHOD(void, setAuxSendsParams, (const TrackId, const AuxSendsParams&), (override));
+    MOCK_METHOD(void, setLiveNotesSkipFx, (bool), (override)); // FontDaw (FD-282)
+    MOCK_METHOD(void, setTrackCanGoDry, (const TrackId, bool), (override)); // FontDaw (FD-282)
 
     using SourceParamsChannel = async::Channel<TrackId, AudioSourceParams>;
     using ControlParamsChannel = async::Channel<TrackId, ControlParams>;

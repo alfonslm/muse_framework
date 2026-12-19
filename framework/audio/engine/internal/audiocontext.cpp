@@ -508,6 +508,9 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     track.chain->rebuild();
 
     track.params.fxChain = fxChain->fxChainSpec();
+
+    //! FontDaw (FD-282): a dry track stays dry with its new chain (a new track, whose first chain addTrack sets here, is not dry)
+    m_mixer->reapplyTrackDry(trackId);
 }
 
 // FontDaw (FD-232): plugin delay compensation (design: docs/fontdaw/design/delay-compensation)
@@ -881,6 +884,9 @@ void AudioContext::onOffStreamReceived(const TrackId trackId)
     m_offStreamTracks.insert(trackId);
 
     updateTracksToProcessWhenIdle();
+
+    //! FontDaw (FD-282): a preview while idle plays dry (the mixer checks the conditions)
+    m_mixer->setTrackDry(trackId);
 }
 
 void AudioContext::updateTracksToProcessWhenIdle()
@@ -963,6 +969,20 @@ void AudioContext::setFxChainParams(const TrackId trackId, const AudioFxChain& p
             updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
+}
+
+//! FontDaw (FD-282)
+void AudioContext::setLiveNotesSkipFx(bool skip)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    m_mixer->setLiveNotesSkipFx(skip);
+}
+
+//! FontDaw (FD-282)
+void AudioContext::setTrackCanGoDry(const TrackId trackId, bool canGoDry)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    m_mixer->setTrackCanGoDry(trackId, canGoDry);
 }
 
 void AudioContext::setAuxSendsParams(const TrackId trackId, const AuxSendsParams& params)

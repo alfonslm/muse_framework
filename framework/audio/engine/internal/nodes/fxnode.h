@@ -67,6 +67,7 @@ public:
     void applyBypassLine(const OutputSpec& spec);
     void collectGarbage();
     void clearBypassLine();
+    void markBypassLineStale(); //! FontDaw (FD-282)
     //! A new chain made for the same processor (e.g. on a bypass toggle) takes over the old node's line,
     //! so the delayed signal stays continuous. Engine thread, while nothing is processing
     const IFxProcessorPtr& processor() const { return m_fxProcessor; }

@@ -61,6 +61,7 @@ public:
     void applyBypassLines(const OutputSpec& spec);
     void collectGarbage();
     void clearBypassLines();
+    void markBypassLinesStale(); //! FontDaw (FD-282)
     //! The nodes of this (new) chain take over the bypass lines of `old`'s nodes with the same processor
     void takeBypassLinesFrom(const FxChain& old);
 

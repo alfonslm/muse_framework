@@ -69,6 +69,10 @@ public:
     virtual void setFxChainParams(const TrackId trackId, const AudioFxChain& params) = 0;
     virtual void setAuxSendsParams(const TrackId trackId, const AuxSendsParams& params) = 0;
 
+    //! FontDaw (FD-282): live notes play dry (see IPlayback)
+    virtual void setLiveNotesSkipFx(bool skip) = 0;
+    virtual void setTrackCanGoDry(const TrackId trackId, bool canGoDry) = 0;
+
     virtual async::Channel<TrackId, AudioSourceParams> sourceParamsChanged() const = 0;
     virtual async::Channel<TrackId, ControlParams> controlParamsChanged() const = 0;
     virtual async::Channel<TrackId, AudioFxChain> fxChainParamsChanged() const = 0;

@@ -38,6 +38,9 @@ using namespace muse::audio::engine;
 
 constexpr size_t MIN_TRACK_COUNT_FOR_MULTITHREADING = 2;
 
+//! FontDaw (FD-282): for a track without an entry in m_auxSends (a lookup, never an insertion, in process())
+static const AuxSendsParams NO_AUX_SENDS;
+
 static bool isChainSilent(const TrackChainPtr& chain)
 {
     if (auto signal = chain->signal()) {
@@ -144,6 +147,10 @@ void Mixer::onOutputSpecChanged(const OutputSpec& spec)
 void Mixer::onModeChanged(const ProcessMode mode)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
+
+    //! FontDaw (FD-282): every mode change (Play, Stop, an export) ends the latch, before anything renders
+    clearAllDry();
 
     for (auto& t : m_tracks) {
         t.chain->setMode(mode);
@@ -201,8 +208,18 @@ void Mixer::process(float* outBuffer, samples_t samplesPerChannel)
             continue;
         }
 
+        //! FontDaw (FD-282): a dry track goes straight to the output (not through the sum's dry line) and sends
+        //! nothing to the auxes
+        if (t.dry) {
+            mixOutputFromChannel(outBuffer, t.buffer.data(), outBufferSize);
+            continue;
+        }
+
         mixOutputFromChannel(dryBuffer, t.buffer.data(), outBufferSize);
-        writeTrackToAuxBuffers(t.buffer.data(), outBufferSize, m_auxSends[t.trackId]);
+
+        //! FontDaw (FD-282): a lookup, never an insertion, on the processing thread
+        const auto sendsIt = m_auxSends.find(t.trackId);
+        writeTrackToAuxBuffers(t.buffer.data(), outBufferSize, sendsIt != m_auxSends.end() ? sendsIt->second : NO_AUX_SENDS);
     }
 
     if (useDryLine) {
@@ -233,7 +250,12 @@ void Mixer::processTrackChannels(size_t outBufferSize,
         }
 
         trackData.compensationBusy = false;
-        if (compensate && trackData.compensation) {
+        if (trackData.dry) {
+            //! FontDaw (FD-282): a dry track is not delayed; its line is skipped (nothing is in flight, see setTrackDry)
+            if (trackData.compensation) {
+                trackData.compensation->markStale();
+            }
+        } else if (compensate && trackData.compensation) {
             trackData.compensationBusy = trackData.compensation->hasOutput();
             trackData.compensation->process(trackData.buffer.data(), samplesPerChannel);
         }
@@ -407,6 +429,141 @@ void Mixer::processAuxChannels(float* buffer, samples_t samplesPerChannel, bool 
         //! NOTE If the signal is silent, do not write to the output buffer
         if (!isChainSilent(aux.chain) || aux.compensationBusy) {
             mixOutputFromChannel(buffer, auxBuffer, outBufferSize);
+        }
+    }
+}
+
+// FontDaw (FD-282): live notes play dry
+
+Mixer::TrackData* Mixer::findTrack(const TrackId trackId)
+{
+    for (TrackData& t : m_tracks) {
+        if (t.trackId == trackId) {
+            return &t;
+        }
+    }
+
+    return nullptr;
+}
+
+void Mixer::setLiveNotesSkipFx(bool skip)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
+
+    m_liveNotesSkipFx = skip;
+    if (!skip) {
+        clearAllDry();
+    }
+}
+
+void Mixer::setTrackCanGoDry(const TrackId trackId, bool canGoDry)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
+
+    TrackData* track = findTrack(trackId);
+    if (!track) {
+        return;
+    }
+
+    track->canGoDry = canGoDry;
+    if (!canGoDry && track->dry) {
+        unsetDry(*track);
+    }
+}
+
+//! A track with a generator insert (an effect that makes sound itself, e.g. a bound ARA insert) never goes dry:
+//! bypassing the chain would silence it
+bool Mixer::hasGeneratorInsert(const TrackData& track) const
+{
+    const FxChainPtr fxChain = track.chain ? track.chain->fxChain() : nullptr;
+    if (!fxChain) {
+        return false;
+    }
+
+    if (fxChain->shouldProcessDuringSilence()) {
+        return true;
+    }
+
+    for (const auto& pair : fxChain->fxChainSpec()) {
+        if (muse::contains(pair.second.categories, AudioFxCategory::FxGenerator)) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+void Mixer::setTrackDry(const TrackId trackId)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
+
+    if (!m_liveNotesSkipFx || mode() != ProcessMode::Idle) {
+        return;
+    }
+
+    TrackData* track = findTrack(trackId);
+    if (!track || !track->canGoDry || track->dry || hasGeneratorInsert(*track)) {
+        return;
+    }
+
+    track->dry = true;
+
+    if (FxChainPtr fxChain = track->chain->fxChain()) {
+        fxChain->setBypassed(true);
+        //! The chain is skipped as a whole, so its nodes' bypass lines are not fed: they restart empty
+        fxChain->markBypassLinesStale();
+    }
+
+    if (track->compensation) {
+        track->compensation->clear();
+    }
+}
+
+void Mixer::reapplyTrackDry(const TrackId trackId)
+{
+    ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
+
+    TrackData* track = findTrack(trackId);
+    if (!track || !track->dry) {
+        return;
+    }
+
+    if (hasGeneratorInsert(*track)) {
+        unsetDry(*track);
+        return;
+    }
+
+    //! The chain is a new one after a rebuild
+    if (FxChainPtr fxChain = track->chain->fxChain()) {
+        fxChain->setBypassed(true);
+        fxChain->markBypassLinesStale();
+    }
+}
+
+void Mixer::unsetDry(TrackData& track)
+{
+    track.dry = false;
+
+    if (FxChainPtr fxChain = track.chain->fxChain()) {
+        fxChain->setBypassed(false);
+        //! While dry the effects did not run, so they still hold the audio from before the latch (a reverb
+        //! tail, a latent effect's look-ahead): clear it, so none of it comes out after Play or Resume.
+        //! This runs inside the operation that ends the latch (a mode change, the flag off, canGoDry off, a
+        //! generator insert): a plugin's reset (VST: deactivate and reactivate) makes that operation's block
+        //! wait, as a latency restart does (pollLatencyChanges). Here it lands at Play, not on a live note.
+        fxChain->resetState();
+    }
+}
+
+void Mixer::clearAllDry()
+{
+    for (TrackData& t : m_tracks) {
+        if (t.dry) {
+            unsetDry(t);
         }
     }
 }

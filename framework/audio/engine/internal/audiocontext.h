@@ -96,6 +96,8 @@ public:
     void setControlParams(const TrackId trackId, const ControlParams& params) override;
     void setFxChainParams(const TrackId trackId, const AudioFxChain& params) override;
     void setAuxSendsParams(const TrackId trackId, const AuxSendsParams& params) override;
+    void setLiveNotesSkipFx(bool skip) override; //! FontDaw (FD-282)
+    void setTrackCanGoDry(const TrackId trackId, bool canGoDry) override; //! FontDaw (FD-282)
 
     async::Channel<TrackId, AudioSourceParams> sourceParamsChanged() const override;
     async::Channel<TrackId, ControlParams> controlParamsChanged() const override;
