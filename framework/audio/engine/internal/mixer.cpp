@@ -147,6 +147,7 @@ void Mixer::onOutputSpecChanged(const OutputSpec& spec)
 void Mixer::onModeChanged(const ProcessMode mode)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
 
     //! FontDaw (FD-282): every mode change (Play, Stop, an export) ends the latch, before anything renders
     clearAllDry();
@@ -448,6 +449,7 @@ Mixer::TrackData* Mixer::findTrack(const TrackId trackId)
 void Mixer::setLiveNotesSkipFx(bool skip)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
 
     m_liveNotesSkipFx = skip;
     if (!skip) {
@@ -458,6 +460,7 @@ void Mixer::setLiveNotesSkipFx(bool skip)
 void Mixer::setTrackCanGoDry(const TrackId trackId, bool canGoDry)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
 
     TrackData* track = findTrack(trackId);
     if (!track) {
@@ -495,6 +498,7 @@ bool Mixer::hasGeneratorInsert(const TrackData& track) const
 void Mixer::setTrackDry(const TrackId trackId)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
 
     if (!m_liveNotesSkipFx || mode() != ProcessMode::Idle) {
         return;
@@ -521,6 +525,7 @@ void Mixer::setTrackDry(const TrackId trackId)
 void Mixer::reapplyTrackDry(const TrackId trackId)
 {
     ONLY_AUDIO_ENGINE_THREAD;
+    ONLY_ON_OPERATION_EXEC;
 
     TrackData* track = findTrack(trackId);
     if (!track || !track->dry) {
@@ -545,6 +550,12 @@ void Mixer::unsetDry(TrackData& track)
 
     if (FxChainPtr fxChain = track.chain->fxChain()) {
         fxChain->setBypassed(false);
+        //! While dry the effects did not run, so they still hold the audio from before the latch (a reverb
+        //! tail, a latent effect's look-ahead): clear it, so none of it comes out after Play or Resume.
+        //! This runs inside the operation that ends the latch (a mode change, the flag off, canGoDry off, a
+        //! generator insert): a plugin's reset (VST: deactivate and reactivate) makes that operation's block
+        //! wait, as a latency restart does (pollLatencyChanges). Here it lands at Play, not on a live note.
+        fxChain->resetState();
     }
 }
 

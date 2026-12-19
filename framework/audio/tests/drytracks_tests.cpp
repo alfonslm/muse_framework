@@ -163,6 +163,8 @@ public:
     explicit ConstantSource(float level)
         : m_level(level) {}
 
+    void setLevel(float level) { m_level = level; }
+
     void seek(const TimePosition&, const bool = true) override {}
     void flush() override {}
 
@@ -221,6 +223,14 @@ public:
         it->second();
     }
 
+    //! Changes what the fake instrument of an event track plays from now on
+    void setSourceLevel(TrackId trackId, float level)
+    {
+        auto it = m_sources.find(trackId);
+        ASSERT_TRUE(it != m_sources.end());
+        it->second->setLevel(level);
+    }
+
     AudioResourceMetaList availableInputResources() const override { return {}; }
     SoundPresetList availableSoundPresets(const AudioResourceMeta&) const override { return {}; }
     AudioResourceMetaList availableOutputResources() const override { return {}; }
@@ -241,7 +251,8 @@ public:
                                                const std::function<void()> onOffStreamReceived) const override
     {
         m_offStream[trackId] = onOffStreamReceived;
-        AudioSourceNodePtr source = std::make_shared<ConstantSource>(SOURCE_LEVEL);
+        auto source = std::make_shared<ConstantSource>(SOURCE_LEVEL);
+        m_sources[trackId] = source;
         return RetVal<AudioSourceNodePtr>::make_ok(source);
     }
 
@@ -305,6 +316,7 @@ private:
 
     mutable std::map<std::pair<TrackId, AudioFxChainOrder>, TestFxPtr> m_instances;
     mutable std::map<TrackId, std::function<void()> > m_offStream;
+    mutable std::map<TrackId, std::shared_ptr<ConstantSource> > m_sources;
 };
 
 class FakeEngineConfiguration : public IAudioEngineConfiguration
@@ -827,4 +839,65 @@ TEST_F(Audio_DryTracks, DryTrack_IsNotDelayedByCompensation)
         ASSERT_NEAR(playing[i], 0.f, TOLERANCE) << "playing: frame " << i;
     }
     ASSERT_NEAR(playing.back(), SOURCE_LEVEL, TOLERANCE);
+}
+
+//! Pause, preview, Resume: the effect holds old audio from before the latch (its look-ahead). While the
+//! track is dry the effect does not run, so the old audio stays inside; the reset at the end of the latch
+//! clears it. Frames of the old level coming out at Resume are the bug.
+//! One track only: the plan adds no delay for it (the effect's own latency is the track's latency), so the
+//! output is the effect's: LATENCY frames of silence, then GAIN * the new level.
+TEST_F(Audio_DryTracks, DryTrack_ResumeAfterALatch_LatentEffectStartsClean)
+{
+    constexpr float OLD_LEVEL = 0.3f;
+    static_assert(OLD_LEVEL != SOURCE_LEVEL, "the two levels must differ");
+
+    m_factory->fx("latent", GAIN, LATENCY);
+    const TrackId t = addInstrument(withFx("latent"));
+    m_context->seek(0.0);
+
+    // Wet: the look-ahead fills with the old level
+    m_factory->setSourceLevel(t, OLD_LEVEL);
+    m_context->setMode(ProcessMode::Playing);
+    render(BLOCK * 4);
+    m_context->setMode(ProcessMode::Idle);
+
+    latch(t);
+    render(BLOCK * 3);
+
+    m_factory->setSourceLevel(t, SOURCE_LEVEL);
+    m_context->setMode(ProcessMode::Playing);
+    const std::vector<float> resumed = render(BLOCK * 4);
+    for (samples_t i = 0; i < resumed.size(); ++i) {
+        ASSERT_NEAR(resumed[i], i < LATENCY ? 0.f : GAIN * SOURCE_LEVEL, TOLERANCE) << "resumed: frame " << i;
+    }
+}
+
+//! The same with an inactive effect: it is replaced by its bypass line (FD-232), which delays by the latency
+//! and holds the old audio too. The latch marks the lines stale (they are not fed while the chain is
+//! bypassed), so they restart empty: LATENCY frames of silence, then the new level as it is (no gain).
+TEST_F(Audio_DryTracks, DryTrack_ResumeAfterALatch_InactiveLatentEffect_BypassLineStartsClean)
+{
+    constexpr float OLD_LEVEL = 0.3f;
+    static_assert(OLD_LEVEL != SOURCE_LEVEL, "the two levels must differ");
+
+    m_factory->fx("latent", GAIN, LATENCY);
+    TrackParams params = withFx("latent");
+    params.fxChain.at(0).active = false;
+    const TrackId t = addInstrument(params);
+    m_context->seek(0.0);
+
+    m_factory->setSourceLevel(t, OLD_LEVEL);
+    m_context->setMode(ProcessMode::Playing);
+    render(BLOCK * 4);
+    m_context->setMode(ProcessMode::Idle);
+
+    latch(t);
+    render(BLOCK * 3);
+
+    m_factory->setSourceLevel(t, SOURCE_LEVEL);
+    m_context->setMode(ProcessMode::Playing);
+    const std::vector<float> resumed = render(BLOCK * 4);
+    for (samples_t i = 0; i < resumed.size(); ++i) {
+        ASSERT_NEAR(resumed[i], i < LATENCY ? 0.f : SOURCE_LEVEL, TOLERANCE) << "resumed: frame " << i;
+    }
 }

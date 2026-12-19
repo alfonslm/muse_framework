@@ -509,7 +509,7 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
 
     track.params.fxChain = fxChain->fxChainSpec();
 
-    //! FontDaw (FD-282): a dry track stays dry with its new chain (nothing for a track the mixer does not know yet)
+    //! FontDaw (FD-282): a dry track stays dry with its new chain (a new track, whose first chain addTrack sets here, is not dry)
     m_mixer->reapplyTrackDry(trackId);
 }
 
