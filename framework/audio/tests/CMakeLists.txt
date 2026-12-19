@@ -55,6 +55,7 @@ if (MUSE_MODULE_AUDIO_EXPORT)
         ${CMAKE_CURRENT_LIST_DIR}/exportpeak_tests.cpp
         ${CMAKE_CURRENT_LIST_DIR}/exportmasterchain_tests.cpp
         ${CMAKE_CURRENT_LIST_DIR}/delaycompensation_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/drytracks_tests.cpp # FontDaw (FD-282)
         )
 endif()
 

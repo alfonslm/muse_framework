@@ -221,6 +221,16 @@ void FxChain::clearBypassLines()
     }
 }
 
+//! FontDaw (FD-282)
+void FxChain::markBypassLinesStale()
+{
+    for (auto& node : m_nodes) {
+        if (FxNodePtr fx = std::dynamic_pointer_cast<FxNode>(node)) {
+            fx->markBypassLineStale();
+        }
+    }
+}
+
 void FxChain::takeBypassLinesFrom(const FxChain& old)
 {
     for (auto& node : m_nodes) {

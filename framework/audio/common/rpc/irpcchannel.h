@@ -90,6 +90,8 @@ enum class MsgCode {
     SetControlParams,
     SetFxChainParams,
     SetAuxSendsParams,
+    SetLiveNotesSkipFx, //! FontDaw (FD-282)
+    SetTrackCanGoDry, //! FontDaw (FD-282)
     // notification
     SourceParamsChanged,
     FxChainParamsChanged,
@@ -197,6 +199,8 @@ inline std::string to_string(MsgCode m)
     case MsgCode::SetControlParams: return "SetControlParams";
     case MsgCode::SetFxChainParams: return "SetFxChainParams";
     case MsgCode::SetAuxSendsParams: return "SetAuxSendsParams";
+    case MsgCode::SetLiveNotesSkipFx: return "SetLiveNotesSkipFx"; //! FontDaw (FD-282)
+    case MsgCode::SetTrackCanGoDry: return "SetTrackCanGoDry"; //! FontDaw (FD-282)
     // notification
     case MsgCode::SourceParamsChanged: return "SourceParamsChanged";
     case MsgCode::FxChainParamsChanged: return "FxChainParamsChanged";

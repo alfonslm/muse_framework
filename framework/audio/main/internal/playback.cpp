@@ -596,6 +596,22 @@ void Playback::setAuxSendsParams(const TrackId trackId, const AuxSendsParams& pa
     channel()->send(msg);
 }
 
+//! FontDaw (FD-282)
+void Playback::setLiveNotesSkipFx(bool skip)
+{
+    ONLY_AUDIO_MAIN_THREAD;
+    Msg msg = rpc::make_request(ctxId(), MsgCode::SetLiveNotesSkipFx, RpcPacker::pack(skip));
+    channel()->send(msg);
+}
+
+//! FontDaw (FD-282)
+void Playback::setTrackCanGoDry(const TrackId trackId, bool canGoDry)
+{
+    ONLY_AUDIO_MAIN_THREAD;
+    Msg msg = rpc::make_request(ctxId(), MsgCode::SetTrackCanGoDry, RpcPacker::pack(trackId, canGoDry));
+    channel()->send(msg);
+}
+
 async::Channel<TrackId, AudioSourceParams> Playback::sourceParamsChanged() const
 {
     return m_sourceParamsChanged;

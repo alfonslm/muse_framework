@@ -523,6 +523,38 @@ void EngineRpcController::init()
             }
         });
 
+        //! FontDaw (FD-282): live notes play dry
+        onQuickRequest(ctxId, MsgCode::SetLiveNotesSkipFx, [this](const Msg& msg) {
+            ONLY_AUDIO_RPC_THREAD;
+            bool skip = false;
+            IF_ASSERT_FAILED(RpcPacker::unpack(msg.data, skip)) {
+                return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+            }
+
+            if (auto actx = audioContext(msg.ctxId)) {
+                actx->setLiveNotesSkipFx(skip);
+                return make_response_ret(msg, make_ok());
+            } else {
+                return make_response_ret(msg, make_ret(Err::InvalidContext));
+            }
+        });
+
+        onQuickRequest(ctxId, MsgCode::SetTrackCanGoDry, [this](const Msg& msg) {
+            ONLY_AUDIO_RPC_THREAD;
+            TrackId trackId = 0;
+            bool canGoDry = false;
+            IF_ASSERT_FAILED(RpcPacker::unpack(msg.data, trackId, canGoDry)) {
+                return make_response_ret(msg, make_ret(Err::InvalidRpcData));
+            }
+
+            if (auto actx = audioContext(msg.ctxId)) {
+                actx->setTrackCanGoDry(trackId, canGoDry);
+                return make_response_ret(msg, make_ok());
+            } else {
+                return make_response_ret(msg, make_ret(Err::InvalidContext));
+            }
+        });
+
         onLongRequest(ctxId, MsgCode::SetFxChainParams, [this](const Msg& msg) {
             ONLY_AUDIO_RPC_THREAD;
             TrackId trackId = 0;

@@ -68,6 +68,15 @@ public:
     void setTracksToProcessWhenIdle(const std::unordered_set<TrackId>& trackIds);
     void setNonMutedTrackCount(size_t count);
 
+    //! FontDaw (FD-282): live notes play dry (design: docs/fontdaw/design/fd-282-realtime-playback).
+    //! All of these run on the engine thread, inside an operation; `process` only reads `dry`
+    void setLiveNotesSkipFx(bool skip);
+    void setTrackCanGoDry(const TrackId trackId, bool canGoDry);
+    //! A preview reached the track: it goes dry when the flag is on, the mode is Idle and the track can
+    void setTrackDry(const TrackId trackId);
+    //! The track's fx chain was rebuilt: the new chain is bypassed too when the track is dry
+    void reapplyTrackDry(const TrackId trackId);
+
     void process(float* buffer, samples_t samplesPerChannel) override;
 
     std::string dump() const override;
@@ -121,7 +130,17 @@ private:
         //! at the start of this block (so its output is mixed even when the chain was silent)
         std::unique_ptr<dsp::CompensationDelay> compensation;
         bool compensationBusy = false;
+
+        //! FontDaw (FD-282): written on the engine thread only, read by process()
+        bool canGoDry = false;
+        bool dry = false;
     };
+
+    //! FontDaw (FD-282)
+    TrackData* findTrack(const TrackId trackId);
+    bool hasGeneratorInsert(const TrackData& track) const;
+    void unsetDry(TrackData& track);
+    void clearAllDry();
 
     //! FontDaw (FD-232): helpers of the plugin delay compensation (makeTrackData() makes the entries that
     //! add_track used to build inline)
@@ -149,6 +168,9 @@ private:
     dsp::CompensationDelay m_dryCompensation;
     std::vector<float> m_dryBuffer;
     std::vector<dsp::CompensationDelay::RingPtr> m_retiredRings;
+
+    //! FontDaw (FD-282)
+    bool m_liveNotesSkipFx = false;
 };
 
 using MixerPtr = std::shared_ptr<Mixer>;

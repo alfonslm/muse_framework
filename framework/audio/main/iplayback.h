@@ -91,6 +91,14 @@ public:
     virtual void setFxChainParams(const TrackId trackId, const AudioFxChain& params) = 0;
     virtual void setAuxSendsParams(const TrackId trackId, const AuxSendsParams& params) = 0;
 
+    //! FontDaw (FD-282): while true, an instrument track that receives preview events (the off-stream)
+    //! while the engine is idle plays dry: its insert effects are bypassed and it sends nothing to the auxes.
+    //! Volume and pan still apply. Cleared on every change of the process mode.
+    virtual void setLiveNotesSkipFx(bool skip) = 0;
+    //! FontDaw (FD-282): whether this track may go dry. New tracks cannot; the app marks instrument tracks
+    //! (not the metronome) after adding them.
+    virtual void setTrackCanGoDry(const TrackId trackId, bool canGoDry) = 0;
+
     // These parameters can be changed within the audio system.
     virtual async::Channel<TrackId, AudioSourceParams> sourceParamsChanged() const = 0;
     virtual async::Channel<TrackId, ControlParams> controlParamsChanged() const = 0;

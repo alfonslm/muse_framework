@@ -143,6 +143,14 @@ void FxNode::clearBypassLine()
     m_bypassLine->clear();
 }
 
+//! FontDaw (FD-282): the chain is bypassed as a whole, so the line is not fed any more; it restarts empty
+void FxNode::markBypassLineStale()
+{
+    if (m_bypassLine) {
+        m_bypassLine->markStale();
+    }
+}
+
 void FxNode::takeBypassLineFrom(FxNode& other)
 {
     if (&other == this || !other.m_bypassLine) {
