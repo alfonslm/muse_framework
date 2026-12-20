@@ -39,6 +39,11 @@ public:
     void refresh() override;
     void clearAllFx() override;
 
+    //! FontDaw: export copies of aux chains: marks the effects created meanwhile as copies, so the ARA bind hook
+    //! decides "plain" at once (S-B, S3 of the 4a check). The audio module is not touched.
+    std::vector<audio::IFxProcessorPtr> createFxListCopy(const audio::TrackId copyId, const audio::AudioFxChain& fxChain,
+                                                         const audio::OutputSpec& outputSpec) override;
+
 private:
     audio::IFxProcessorPtr createMasterFx(const audio::AudioFxParams& fxParams, const audio::OutputSpec& outputSpec) const override;
     audio::IFxProcessorPtr createTrackFx(const audio::TrackId trackId, const audio::AudioFxParams& fxParams,
@@ -46,5 +51,9 @@ private:
 
     void removeMasterFx(const audio::AudioResourceId& resoureId, audio::AudioFxChainOrder order) override;
     void removeTrackFx(const audio::TrackId trackId, const audio::AudioResourceId& resoureId, audio::AudioFxChainOrder order) override;
+
+    //! FontDaw: true while createFxListCopy() runs. The resolver works on the one audio engine thread only, so
+    //! a plain member is enough.
+    bool m_creatingCopy = false;
 };
 }

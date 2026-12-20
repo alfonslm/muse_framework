@@ -24,6 +24,8 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/vstprocesscontext_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstaudioclient_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstpluginstate_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/arabindcontext_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/vstfxresolver_tests.cpp
 )
 
 set(MODULE_TEST_INCLUDE ${CMAKE_CURRENT_LIST_DIR}/..)
@@ -33,6 +35,9 @@ set(MODULE_TEST_LINK muse_vst vst3sdk muse_uicomponents muse_ui muse_audio_engin
 if (MUSE_MODULE_VST_ARA)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arasdk_tests.cpp)
     list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/araplugininfo_tests.cpp)
+    list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aramusicalcontext_tests.cpp)
+    list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahostinterfaces_tests.cpp)
+    list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aradocumentcontroller_tests.cpp)
     list(APPEND MODULE_TEST_LINK arasdk)
 
     # Celemony's ARATestPlugIn, a real ARA plug-in for the scan tests. Linux only for now: macOS and
@@ -40,6 +45,14 @@ if (MUSE_MODULE_VST_ARA)
     if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
         add_subdirectory(aratestplugin)
         list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aratestplugin_tests.cpp)
+        # The hooks of VstPluginInstance against ARATestPlugIn, and canRunInAraMode (with the known
+        # plug-ins register mock, hence muse_audioplugins)
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahooks_tests.cpp)
+        # The ARA host (bind, wait, release, lifetimes, deinit) against ARATestPlugIn with a fake model
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/arahost_tests.cpp)
+        # The musical map's round trip through the SDK validator's rules, and a bind with each map
+        list(APPEND MODULE_TEST_SRC ${CMAKE_CURRENT_LIST_DIR}/aramusicalcontext_roundtrip_tests.cpp)
+        list(APPEND MODULE_TEST_LINK muse_audioplugins)
     endif()
 endif()
 

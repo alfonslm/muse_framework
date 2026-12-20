@@ -33,7 +33,13 @@ target_sources(muse_vst PRIVATE
     ivstplugininstance.h
     vsterrors.h
     vstpluginattrs.h
+    # FontDaw: the ARA bind hooks, compiled in every configuration (no SDK includes)
     ara/arapluginattrs.h
+    ara/arabindhook.h
+    ara/araplugincapability.h
+    ara/araplugincapability.cpp
+    ara/arabindcontext.h
+    ara/arabindcontext.cpp
     vsttypes.h
     vstcommands.h
     vstmodule.cpp
@@ -105,6 +111,16 @@ if (MUSE_MODULE_VST_ARA)
     target_sources(muse_vst PRIVATE
         ara/araplugininfo.h
         ara/araplugininfo.cpp
+        # FontDaw: the ARA host
+        ara/arahost.cpp
+        ara/iaradocumentmodel.h
+        ara/arahost.h
+        ara/aradocumentcontroller.h
+        ara/aradocumentcontroller.cpp
+        ara/arahostinterfaces.h
+        ara/arahostinterfaces.cpp
+        ara/aramusicalcontext.h
+        ara/aramusicalcontext.cpp
     )
 endif()
 

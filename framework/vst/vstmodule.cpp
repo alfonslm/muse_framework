@@ -43,6 +43,9 @@
 #include "internal/vstcommandsregister.h"
 #include "internal/vstcommandsstate.h"
 #include "internal/synth/keyswitchmapregistry.h"
+#ifdef MUSE_MODULE_VST_ARA // FontDaw: the ARA host
+#include "ara/arahost.h"
+#endif
 
 #include "log.h"
 #include "muse_framework_config.h"
@@ -56,6 +59,10 @@ using namespace muse::audio;
 using namespace muse::audioplugins;
 
 static const std::string mname("vst");
+
+// FontDaw: out of line, as AraHost is an incomplete type in the header
+VSTModule::VSTModule() = default;
+VSTModule::~VSTModule() = default;
 
 std::string VSTModule::moduleName() const
 {
@@ -114,6 +121,13 @@ void VSTModule::onInit(const IApplication::RunMode& mode)
     m_configuration->init();
     m_pluginModulesRepo->init();
 
+#ifdef MUSE_MODULE_VST_ARA
+    // FontDaw: sets the bind and release hooks. The app registers IAraDocumentModel; without it every instance
+    // stays plain.
+    m_araHost = std::make_unique<ara::AraHost>();
+    m_araHost->init();
+#endif
+
     if (mode == IApplication::RunMode::GuiApp) {
         KeyswitchMapRegistry::instance().ensureDefaultMapExists();
     }
@@ -136,6 +150,13 @@ void VSTModule::onDeinit()
     m_pluginInstancesRegister->unloadAll();
     VstPluginInstance::releaseDeferredResources();
 
+#ifdef MUSE_MODULE_VST_ARA
+    // FontDaw (S5): clears both hooks, drops pending binds, destroys the document controllers, uninitialises ARA
+    if (m_araHost) {
+        m_araHost->deinit();
+        m_araHost.reset();
+    }
+#endif
     m_pluginModulesRepo->deInit();
 
     trace::stop();

@@ -30,8 +30,8 @@
 #include "vstpluginattrs.h"
 #include "vsterrors.h"
 
+#include "../ara/arapluginattrs.h" // FontDaw: no SDK includes, compiled in both configurations
 #ifdef MUSE_MODULE_VST_ARA
-#include "../ara/arapluginattrs.h"
 #include "../ara/araplugininfo.h"
 #endif
 
@@ -74,7 +74,8 @@ RetVal<PluginMetaList> VstPluginMetaReader::readMeta(const io::path_t& pluginPat
         meta.vendor = classInfo.vendor();
 
 #ifdef MUSE_MODULE_VST_ARA
-        ara::addAraAttributes(factory, meta);
+        // FontDaw: the class name is passed on
+        ara::addAraAttributes(factory, classInfo.name(), meta);
         meta.attributes[ara::ARA_CHECKED_ATTRIBUTE] = u"true";
 #endif
 
@@ -92,10 +93,18 @@ RetVal<PluginMetaList> VstPluginMetaReader::readMeta(const io::path_t& pluginPat
 bool VstPluginMetaReader::needsRereading(const PluginMeta& meta) const
 {
 #ifdef MUSE_MODULE_VST_ARA
-    // entries scanned by a build that did not look for ARA have no mark
+    // FontDaw: entries scanned by a build that did not look for ARA have no mark; any value counts as marked
+    // (also "failed", see markRereadFailed)
     return meta.attributes.find(ara::ARA_CHECKED_ATTRIBUTE) == meta.attributes.cend();
 #else
     (void)meta;
     return false;
 #endif
+}
+
+// FontDaw: see IAudioPluginMetaReader::markRereadFailed
+void VstPluginMetaReader::markRereadFailed(PluginMeta& meta) const
+{
+    // needsRereading() is false for an entry that has the attribute, whatever its value
+    meta.attributes[ara::ARA_CHECKED_ATTRIBUTE] = u"failed";
 }

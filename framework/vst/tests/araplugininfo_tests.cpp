@@ -22,6 +22,7 @@
 #include <gtest/gtest.h>
 
 #include "ARA_API/ARAInterface.h"
+#include "ARA_API/ARAVST3.h"
 
 #include "vst/ara/arapluginattrs.h"
 #include "vst/ara/araplugininfo.h"
@@ -117,4 +118,78 @@ TEST(Vst_AraPluginInfoTests, ReaderAsksForRereadingEntriesWithoutTheMark)
     audioplugins::PluginMeta checkedEntry;
     checkedEntry.attributes.emplace(ARA_CHECKED_ATTRIBUTE, u"true");
     EXPECT_FALSE(reader.needsRereading(checkedEntry));
+}
+
+TEST(Vst_AraPluginInfoTests, ReaderMarksAFailedRereadSoThatItIsNotAskedAgain)
+{
+    const VstPluginMetaReader reader;
+
+    audioplugins::PluginMeta entry;
+    ASSERT_TRUE(reader.needsRereading(entry));
+
+    reader.markRereadFailed(entry);
+
+    EXPECT_EQ(entry.attributeVal(ARA_CHECKED_ATTRIBUTE), u"failed");
+    EXPECT_FALSE(reader.needsRereading(entry));
+}
+
+TEST(Vst_AraPluginInfoTests, DoesNotReadListsWithAGarbageCount)
+{
+    // the arrays are small and valid: the point is that the huge counts are never followed
+    ARA::ARAFactory factory = makeFactory();
+    factory.analyzeableContentTypesCount = 100000;
+    factory.compatibleDocumentArchiveIDsCount = 100000;
+    audioplugins::PluginMeta meta;
+
+    addAraAttributes(factory, meta);
+
+    EXPECT_EQ(meta.attributeVal(ARA_ATTRIBUTE), u"true");
+    EXPECT_FALSE(meta.attributeVal(ARA_API_GENERATIONS_ATTRIBUTE).isEmpty());
+    EXPECT_TRUE(meta.attributes.find(ARA_CONTENT_TYPES_ATTRIBUTE) == meta.attributes.cend());
+    // documentArchiveID is no list: it is still there, the compatible IDs are not
+    EXPECT_EQ(meta.attributeVal(ARA_DOCUMENT_ARCHIVE_IDS_ATTRIBUTE), u"com.example.archive.v2");
+}
+
+namespace {
+using ClassList = std::vector<std::pair<std::string, std::string> >;
+const std::string EFFECT = kVstAudioEffectClass;
+const std::string ARA_MAIN = kARAMainFactoryClass;
+}
+
+TEST(Vst_AraPluginInfoTests, MainFactoryClass_OneEffectAndOneAraClassWithDifferentNames)
+{
+    const ClassList classes { { EFFECT, "Synth" }, { ARA_MAIN, "Synth ARA" } };
+
+    const std::optional<size_t> index = araMainFactoryClassIndex(classes, "Synth");
+
+    ASSERT_TRUE(index.has_value());
+    EXPECT_EQ(*index, 1u);
+}
+
+TEST(Vst_AraPluginInfoTests, MainFactoryClass_TwoEffectsAreMatchedByName)
+{
+    const ClassList classes {
+        { EFFECT, "One" }, { EFFECT, "Two" },
+        { ARA_MAIN, "One" }, { ARA_MAIN, "Two" },
+    };
+
+    ASSERT_TRUE(araMainFactoryClassIndex(classes, "One").has_value());
+    EXPECT_EQ(*araMainFactoryClassIndex(classes, "One"), 2u);
+    ASSERT_TRUE(araMainFactoryClassIndex(classes, "Two").has_value());
+    EXPECT_EQ(*araMainFactoryClassIndex(classes, "Two"), 3u);
+}
+
+TEST(Vst_AraPluginInfoTests, MainFactoryClass_TwoEffectsAndAnAraClassMatchingNeither)
+{
+    const ClassList classes { { EFFECT, "One" }, { EFFECT, "Two" }, { ARA_MAIN, "Other" } };
+
+    EXPECT_FALSE(araMainFactoryClassIndex(classes, "One").has_value());
+    EXPECT_FALSE(araMainFactoryClassIndex(classes, "Two").has_value());
+}
+
+TEST(Vst_AraPluginInfoTests, MainFactoryClass_NoAraClass)
+{
+    const ClassList classes { { EFFECT, "One" }, { "Component Controller Class", "One" } };
+
+    EXPECT_FALSE(araMainFactoryClassIndex(classes, "One").has_value());
 }

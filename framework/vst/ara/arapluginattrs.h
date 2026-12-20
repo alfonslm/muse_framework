@@ -42,4 +42,10 @@ inline const String ARA_DOCUMENT_ARCHIVE_IDS_ATTRIBUTE(u"araDocumentArchiveIds")
 
 //! "true": this entry was read by a build that looks for ARA (also set when the plug-in has none)
 inline const String ARA_CHECKED_ATTRIBUTE(u"araChecked");
+
+//! The key of an insert's configuration map (AudioFxParams::configuration) that marks ARA mode (M6).
+//! It changes only through the mixer's "ARA mode" item, which removes the insert and adds it again
+//! (S10, note B of framework #58), never in place. The bind hook reads it from the engine's
+//! AudioFxParams (AraBindContext::araMode), not from this model (S1 of the 4a check).
+inline constexpr const char* ARA_MODE_CONFIG_KEY = "araMode";
 }

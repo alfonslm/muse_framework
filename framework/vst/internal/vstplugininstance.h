@@ -24,7 +24,9 @@
 
 #include <atomic>
 #include <map>
+#include <memory> // FontDaw: ARA
 #include <mutex>
+#include <optional> // FontDaw: ARA
 #include <thread>
 #include <vector>
 
@@ -39,11 +41,14 @@
 
 #include "../ivstmodulesrepository.h"
 #include "../vsttypes.h"
+#include "../ara/arabindhook.h" // FontDaw: ARA
 #include "vstcomponenthandler.h"
 
 namespace muse::vst {
 class VstPluginProvider;
-class VstPluginInstance : public IVstPluginInstance, public async::Asyncable
+//! FontDaw: public enable_shared_from_this, and always made with make_shared (VstInstancesRegister): the
+//! ARA bind's `done` holds a weak_ptr to the instance (N1, vst/ara/arabindhook.h)
+class VstPluginInstance : public IVstPluginInstance, public async::Asyncable, public std::enable_shared_from_this<VstPluginInstance>
 {
     muse::GlobalInject<muse::audio::IAudioThreadSecurer> threadSecurer;
     muse::GlobalInject<IVstModulesRepository> modulesRepo;
@@ -73,6 +78,19 @@ public:
     void refreshConfig() override;
 
     void load();
+
+    //! FontDaw: main thread only. Sets the two hooks between the instance and the ARA layer
+    //! (vst/ara/arabindhook.h); empty functions clear them. With none set, every instance loads
+    //! synchronously as before.
+    static void setAraHooks(ara::AraBindHook bind, ara::AraReleaseHook release);
+
+    //! Called before load(), by VstInstancesRegister, for a track effect only
+    void setAraBindContext(const ara::AraBindContext& context);
+
+    //! std::nullopt when no bind was asked for (no hook, no context, not ARA mode, or a copy);
+    //! otherwise whether the bind succeeded (true) or the instance stays plain (false). Written on
+    //! main, once, before loadingCompleted() is notified.
+    std::optional<bool> araBound() const;
 
     //! Main thread, at shutdown only. Closes the editors, stops processing,
     //! deactivates and terminates the plugin and releases its module, so that the module's
@@ -117,6 +135,10 @@ private:
     static std::vector<Resources>& deferredResources();
     static std::mutex& deferredResourcesMutex();
 
+    //! FontDaw: the rest of load(), from the process context requirements on. Runs at once, or from the bind's
+    //! `done` on main; `bound` is std::nullopt when no bind was asked for.
+    void continueLoad(std::optional<bool> bound);
+
     void syncControllerToComponentState();
     void rescanParams();
     void setPluginConfig(const muse::audio::AudioUnitConfig& config);
@@ -143,6 +165,10 @@ private:
 
     std::mutex m_editorsMutex;
     std::map<const void*, std::function<void()> > m_editors;
+
+    // FontDaw: ARA
+    std::optional<ara::AraBindContext> m_araContext;
+    std::optional<bool> m_araBound;
 
     std::thread::id m_mainThreadId;
 };

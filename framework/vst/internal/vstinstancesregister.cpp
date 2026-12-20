@@ -46,9 +46,15 @@ IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterInstrPlugin(const Aud
 
 IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                     const muse::audio::TrackId trackId,
-                                                                    const muse::audio::AudioFxChainOrder chainOrder)
+                                                                    const muse::audio::AudioFxChainOrder chainOrder,
+                                                                    const std::optional<ara::AraBindContext>& araContext)
 {
     std::shared_ptr<VstPluginInstance> instance = std::make_shared<VstPluginInstance>(resourceId);
+
+    //! FontDaw: only track effects get a context; master effects and instruments are never bound (S3)
+    if (araContext) {
+        instance->setAraBindContext(*araContext);
+    }
 
     registerFxPlugin(trackId, chainOrder, instance);
     trackInstance(instance);
