@@ -25,6 +25,7 @@
 #include <mutex>
 
 #include <AudioToolbox/AudioToolbox.h>
+#include <dispatch/dispatch.h>
 
 #include "audio/common/outputlatency.h"
 
@@ -299,7 +300,7 @@ async::Notification OSXAudioDriver::availableOutputDevicesChanged() const
 
 void OSXAudioDriver::updateDeviceMap()
 {
-    std::lock_guard lock(m_devicesMutex);
+    std::unique_lock lock(m_devicesMutex);
 
     UInt32 propertySize;
     OSStatus result;
@@ -379,6 +380,9 @@ void OSXAudioDriver::updateDeviceMap()
 
         CFRelease(nameRef);
     }
+
+    //! FontDaw (FD-336): the receivers are called right here (same thread) and may ask for the device list
+    lock.unlock();
     m_availableOutputDevicesChanged.notify();
 }
 
@@ -514,6 +518,23 @@ void OSXAudioDriver::logError(const std::string message, OSStatus error)
     }
 }
 
+//! FontDaw (FD-336 hal-deadlock): the property listeners are called on CoreAudio's notification thread, and
+//! CoreAudio waits for a running listener before it removes a listener, which opening and closing a device can
+//! do. So a listener must return at once: it must not wait for a lock that the main thread can hold while it
+//! opens or closes a device (m_devicesMutex, or the main thread's message queue, which notify() needs).
+//! The driver is destroyed on the main thread, so a queued block either runs before that or finds it gone.
+void OSXAudioDriver::callOnMainThread(void (OSXAudioDriver::* method)())
+{
+    OSXAudioDriver* driver = this;
+    std::weak_ptr<bool> alive = m_alive;
+
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (!alive.expired()) {
+            (driver->*method)();
+        }
+    });
+}
+
 static OSStatus onDeviceListChanged(AudioObjectID inObjectID, UInt32 inNumberAddresses, const AudioObjectPropertyAddress* inAddresses,
                                     void* inClientData)
 {
@@ -521,7 +542,7 @@ static OSStatus onDeviceListChanged(AudioObjectID inObjectID, UInt32 inNumberAdd
     UNUSED(inNumberAddresses);
     UNUSED(inAddresses);
     auto driver = reinterpret_cast<OSXAudioDriver*>(inClientData);
-    driver->updateDeviceMap();
+    driver->callOnMainThread(&OSXAudioDriver::updateDeviceMap);
 
     return noErr;
 }
@@ -534,7 +555,7 @@ static OSStatus onDefaultOutputDeviceChanged(AudioObjectID inObjectID, UInt32 in
     UNUSED(inNumberAddresses);
     UNUSED(inAddresses);
     auto driver = reinterpret_cast<OSXAudioDriver*>(inClientData);
-    driver->defaultOutputDeviceChanged();
+    driver->callOnMainThread(&OSXAudioDriver::defaultOutputDeviceChanged);
 
     return noErr;
 }
