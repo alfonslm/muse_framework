@@ -101,6 +101,12 @@ const AudioFxChain& FxChain::fxChainSpec() const
     return m_fxChainSpec;
 }
 
+bool FxChain::hasEntryWithoutProcessor() const
+{
+    //! NOTE setFxChainSpec() keeps an entry either with its node or without one
+    return m_nodes.size() < m_fxChainSpec.size();
+}
+
 async::Channel<AudioFxChain> FxChain::fxChainSpecChanged() const
 {
     return m_fxChainSpecChanged;

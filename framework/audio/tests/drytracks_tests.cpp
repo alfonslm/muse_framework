@@ -747,6 +747,21 @@ TEST_F(Audio_DryTracks, GeneratorInsert_AddedToALatchedTrack_UnlatchesIt)
     expectLevel(render(BLOCK * 4), GAIN * SOURCE_LEVEL, "no new latch");
 }
 
+//! FontDaw (FD-345 fx-dropped): the plugin of a kept effect is installed while the project is open. The app sends the same
+//! effects again, and this time the effect is made
+TEST_F(Audio_DryTracks, AnEffectThatWasNotFound_IsMadeWhenItsParamsAreSetAgain)
+{
+    const TrackId a = addInstrument(withFx("missing"));
+    expectLevel(render(BLOCK * 4), SOURCE_LEVEL, "no plugin, the sound passes");
+
+    m_context->setFxChainParams(a, fxChainOf("missing"));
+    expectLevel(render(BLOCK * 4), SOURCE_LEVEL, "still no plugin");
+
+    m_factory->fx("missing");
+    m_context->setFxChainParams(a, fxChainOf("missing"));
+    expectLevel(render(BLOCK * 4), GAIN * SOURCE_LEVEL, "the effect is heard");
+}
+
 //! Changing the effects of a dry track makes a new chain: it must be bypassed too
 TEST_F(Audio_DryTracks, ChainRebuild_KeepsTheTrackDry)
 {
