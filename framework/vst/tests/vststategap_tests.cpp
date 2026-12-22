@@ -201,3 +201,44 @@ TEST_F(Vst_StateGapTests, AChangeReportedWhileLoadingArrivesWhenNothingIsStored)
 
     EXPECT_EQ(projectState(), "default");
 }
+
+//! The plug-in refuses its stored state and holds its default one: opening and closing its editor changes nothing
+TEST_F(Vst_StateGapTests, ClosingTheEditorAfterARefusedStateKeepsTheStoredOne)
+{
+    m_plugin->refusesState = true;
+    addEffect("stored");
+    processAll();
+    ASSERT_EQ(m_plugin->state, "default");
+
+    m_instance->refreshConfig();
+    processAll();
+
+    EXPECT_EQ(projectState(), "stored");
+    EXPECT_TRUE(m_reported.empty());
+}
+
+//! The user changes the plug-in in its editor, and the plug-in does not say so: the state differs when the editor closes
+TEST_F(Vst_StateGapTests, AnEditAfterARefusedStateIsTakenOverWhenTheEditorCloses)
+{
+    m_plugin->refusesState = true;
+    addEffect("stored");
+    processAll();
+
+    m_plugin->state = "edited";
+    m_instance->refreshConfig();
+    processAll();
+
+    EXPECT_EQ(projectState(), "edited");
+}
+
+TEST_F(Vst_StateGapTests, AChangeReportedAfterARefusedStateIsTakenOver)
+{
+    m_plugin->refusesState = true;
+    addEffect("stored");
+    processAll();
+
+    m_plugin->reportChange();
+    processAll();
+
+    EXPECT_EQ(projectState(), "default");
+}
