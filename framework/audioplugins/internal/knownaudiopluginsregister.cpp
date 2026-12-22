@@ -246,6 +246,14 @@ const io::path_t& KnownAudioPluginsRegister::pluginPath(const PluginResourceId& 
         return _dummy;
     }
 
+    //! FontDaw (FD-345 fx-dropped): a plugin moved to another folder keeps its old entry, marked Missing
+    const auto range = m_pluginInfoMap.equal_range(resourceId);
+    for (auto candidate = range.first; candidate != range.second; ++candidate) {
+        if (candidate->second.state != AudioPluginState::Missing) {
+            return candidate->second.path;
+        }
+    }
+
     return it->second.path;
 }
 

@@ -41,6 +41,9 @@ struct FakePluginData {
     //! The plug-in tells the host about a change (endEdit) as soon as it gets the component handler
     bool reportsChangeWhileLoading = false;
 
+    //! setState() refuses the state and keeps what the plug-in had
+    bool refusesState = false;
+
     std::vector<std::string> calls;
     Steinberg::IPtr<Steinberg::Vst::IComponentHandler> handler;
 
@@ -107,6 +110,9 @@ public:
     Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream* stream) override
     {
         m_data->calls.push_back("setState");
+        if (m_data->refusesState) {
+            return Steinberg::kResultFalse;
+        }
         m_data->state = readAll(stream);
         return Steinberg::kResultOk;
     }

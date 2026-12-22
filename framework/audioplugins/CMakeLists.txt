@@ -29,6 +29,7 @@ target_sources(muse_audioplugins PRIVATE
     audiopluginsmodule.h
     audiopluginstypes.h
     audiopluginserrors.h
+    audiopluginsutils.h
     iaudiopluginsconfiguration.h
     iknownaudiopluginsregister.h
     iknownaudiopluginsmigrationregister.h

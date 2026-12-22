@@ -23,6 +23,7 @@
 
 #include "global/serialization/json.h"
 
+#include "audioplugins/audiopluginsutils.h" // FontDaw (FD-345)
 #include "audioplugins/internal/knownaudiopluginsregister.h"
 
 #include "global/tests/mocks/filesystemmock.h"
@@ -360,6 +361,49 @@ TEST_F(AudioPlugins_KnownAudioPluginsRegisterTest, SetPluginsState_MarksEveryEnt
                                           ? AudioPluginState::Missing : AudioPluginState::Validated;
         EXPECT_EQ(plugin.state, expected) << plugin.path.toStdString() << " " << plugin.meta.id;
     }
+}
+
+//! FontDaw (FD-345 fx-dropped): the scan at startup keeps an uninstalled plugin and marks it Missing
+TEST_F(AudioPlugins_KnownAudioPluginsRegisterTest, IsPluginFound_NotForAMissingPlugin)
+{
+    setupTestData();
+    ON_CALL(*m_fileSystem, exists(m_knownAudioPluginsFilePath)).WillByDefault(Return(muse::make_ok()));
+    ASSERT_TRUE(m_knownPlugins->load());
+
+    EXPECT_TRUE(isPluginFound(*m_knownPlugins, "AAA"));
+    EXPECT_TRUE(isPluginFound(*m_knownPlugins, "CCC")); // failed its validation: it is there
+    EXPECT_FALSE(isPluginFound(*m_knownPlugins, "DDD"));
+
+    ON_CALL(*m_fileSystem, writeFile(_, _)).WillByDefault(Return(muse::make_ok()));
+    ASSERT_TRUE(m_knownPlugins->setPluginsState({ "/some/path/to/vst/plugin/AAA.vst3" }, AudioPluginState::Missing));
+
+    EXPECT_TRUE(m_knownPlugins->exists(PluginResourceId("AAA")));
+    EXPECT_FALSE(isPluginFound(*m_knownPlugins, "AAA"));
+    EXPECT_TRUE(isPluginFound(*m_knownPlugins, "BBB"));
+}
+
+//! FontDaw (FD-345 fx-dropped): a plugin that was moved to another folder has two entries, the old one is Missing
+TEST_F(AudioPlugins_KnownAudioPluginsRegisterTest, PluginPath_OfAMovedPluginIsTheNewOne)
+{
+    ON_CALL(*m_fileSystem, writeFile(_, _)).WillByDefault(Return(muse::make_ok()));
+    ASSERT_TRUE(m_knownPlugins->load());
+
+    AudioPluginInfo before;
+    before.meta.id = "Reverb";
+    before.meta.type = "VstPlugin";
+    before.path = "/old/path/Reverb.vst3";
+    before.state = AudioPluginState::Validated;
+
+    AudioPluginInfo after = before;
+    after.path = "/new/path/Reverb.vst3";
+
+    ASSERT_TRUE(m_knownPlugins->registerPlugins({ before }));
+    ASSERT_TRUE(m_knownPlugins->setPluginsState({ before.path }, AudioPluginState::Missing));
+    EXPECT_EQ(m_knownPlugins->pluginPath("Reverb"), before.path); // the only one there is
+    ASSERT_TRUE(m_knownPlugins->registerPlugins({ after }));
+
+    EXPECT_TRUE(isPluginFound(*m_knownPlugins, "Reverb"));
+    EXPECT_EQ(m_knownPlugins->pluginPath("Reverb"), after.path);
 }
 
 TEST_F(AudioPlugins_KnownAudioPluginsRegisterTest, Load_MigrationFailure_LeavesRegisterEmpty)
