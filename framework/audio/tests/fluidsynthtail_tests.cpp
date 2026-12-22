@@ -374,10 +374,31 @@ TEST_F(Audio_FluidSynthTailTests, ExportAfterStopInANote_IsLikeThatOfANewSynth)
     const std::vector<float> live = playIntoNote(*used);
     ASSERT_GT(peak(live, RATE), 0.05f);
 
+    // the driver goes on after the stop: the note is in its release when the export starts
+    ASSERT_GT(peak(render(*used, LIVE_BLOCK * 4, LIVE_BLOCK), LIVE_BLOCK * 4), 0.05f);
+
     const std::vector<float> exported = exportAll(*used);
     EXPECT_EQ(peak(exported, EXPORT_BLOCK), 0.f);
     EXPECT_EQ(peak(exported, FRAMES_BEFORE_NOTE), 0.f);
     EXPECT_EQ(firstDifference(exported, fresh), -1);
+}
+
+//! The export stops the playback itself: nothing is rendered between the stop and the offline mode
+TEST_F(Audio_FluidSynthTailTests, ExportWhilePlaying_IsLikeThatOfANewSynth)
+{
+    const std::vector<float> fresh = exportAll(*makeSynth());
+
+    auto used = makeSynth();
+    ASSERT_GT(peak(playIntoNote(*used), RATE), 0.05f);
+
+    const std::vector<float> exported = exportAll(*used);
+    EXPECT_EQ(peak(exported, FRAMES_BEFORE_NOTE), 0.f);
+    EXPECT_EQ(firstDifference(exported, fresh), -1);
+
+    // also if the mode changes from playing to offline directly
+    setMode(*used, ProcessMode::Playing);
+    ASSERT_GT(peak(render(*used, RATE, LIVE_BLOCK), RATE), 0.05f);
+    EXPECT_EQ(firstDifference(exportAll(*used), fresh), -1);
 }
 
 TEST_F(Audio_FluidSynthTailTests, SecondExport_IsLikeTheFirst)
