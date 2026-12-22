@@ -54,6 +54,8 @@ public:
     virtual const AudioInputParams& inputParams() const = 0;
     virtual void applyInputParams(const AudioInputParams& requiredParams) = 0;
     virtual async::Channel<AudioInputParams> inputParamsChanged() const = 0;
+    //! FontDaw (FD-351 missing-vsti): another sound plays, because the one of inputParams() was not found
+    virtual bool playsStandIn() const { return false; }
 
     virtual void prepareToPlay() = 0;
     virtual bool readyToPlay() const = 0;

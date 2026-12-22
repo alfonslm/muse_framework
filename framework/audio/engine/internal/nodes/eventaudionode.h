@@ -51,6 +51,7 @@ public:
     const AudioInputParams& inputParams() const override;
     void applyInputParams(const AudioInputParams& requiredParams) override;
     async::Channel<AudioInputParams> inputParamsChanged() const override;
+    bool playsStandIn() const override; // FontDaw (FD-351)
 
     void prepareToPlay() override;
     bool readyToPlay() const override;
@@ -92,6 +93,7 @@ private:
     synth::ISynthesizerPtr m_synth = nullptr;
     PlayheadPositionPtr m_playheadPosition = nullptr;
     AudioInputParams m_params;
+    bool m_isStandIn = false; // FontDaw (FD-351)
     async::Channel<AudioInputParams> m_paramsChanges;
 };
 

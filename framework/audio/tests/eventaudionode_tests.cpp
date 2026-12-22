@@ -97,7 +97,7 @@ public:
 
     RetVal<synth::ISynthesizerPtr> makeSynth(const TrackId, const AudioInputParams& params, const PlaybackSetupData&) const override
     {
-        if (params.resourceMeta.id == "Missing") {
+        if (params.resourceMeta.id == "Missing" && !installed) {
             return RetVal<synth::ISynthesizerPtr>::make_ret(Ret::Code::UnknownError);
         }
         return make(params);
@@ -118,6 +118,7 @@ public:
     void clearAllFx() override {}
 
     mutable std::shared_ptr<TestSynth> last;
+    bool installed = false; //!< "Missing" is installed after all
 
 private:
     RetVal<synth::ISynthesizerPtr> make(const AudioInputParams& params) const
@@ -193,6 +194,29 @@ TEST_F(Audio_EventAudioNodeTests, AFoundSoundAfterAMissingOneIsReported)
     m_factory->last->reportChange();
     ASSERT_EQ(m_reported.size(), 1u);
     EXPECT_EQ(m_reported.back().resourceMeta.id, "Found");
+}
+
+//! The plug-in is installed while the project is open: the same params again make it, with its stored state
+TEST_F(Audio_EventAudioNodeTests, AMissingInstrumentIsMadeWhenItsParamsAreAppliedAgain)
+{
+    const AudioInputParams stored = inputParams("Missing", AudioResourceType::VstPlugin, "stored state");
+    m_node->applyInputParams(stored);
+    EXPECT_TRUE(m_node->playsStandIn());
+
+    m_node->applyInputParams(stored);
+    EXPECT_TRUE(m_node->playsStandIn());
+    EXPECT_EQ(m_node->inputParams(), stored);
+
+    m_factory->installed = true;
+    m_node->applyInputParams(stored);
+    EXPECT_FALSE(m_node->playsStandIn());
+    EXPECT_EQ(m_factory->last->name(), "Missing");
+    EXPECT_EQ(m_node->inputParams(), stored);
+
+    //! Once it plays, the same params change nothing
+    const std::shared_ptr<TestSynth> made = m_factory->last;
+    m_node->applyInputParams(stored);
+    EXPECT_EQ(m_factory->last, made);
 }
 
 //! Not changed by FD-351: a missing SoundFont is still replaced (FD-175, FD-352)

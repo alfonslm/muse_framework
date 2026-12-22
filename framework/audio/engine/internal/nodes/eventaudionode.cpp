@@ -180,7 +180,7 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
         return;
     }
 
-    if (m_params.isValid() && m_params == requiredParams) {
+    if (m_params.isValid() && m_params == requiredParams && !m_isStandIn) { // FontDaw (FD-351): a stand-in tries again
         return;
     }
 
@@ -194,7 +194,7 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
 
     //! FontDaw (FD-351 missing-vsti): the default synth stands in for a plugin that was not found, but the node keeps the
     //! stored params: the app saves what the node reports. Other sounds are replaced as before (FD-352)
-    const bool isStandIn = !synth.ret && requiredParams.isValid() && requiredParams.type() == AudioSourceType::Vsti;
+    m_isStandIn = !synth.ret && requiredParams.isValid() && requiredParams.type() == AudioSourceType::Vsti;
 
     if (!synth.ret) {
         synth = audioFactory()->makeDefaultSynth(m_trackId);
@@ -206,7 +206,7 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
 
     m_synth = synth.val;
 
-    if (!isStandIn) { // FontDaw (FD-351)
+    if (!m_isStandIn) { // FontDaw (FD-351)
         m_synth->paramsChanged().onReceive(this, [this](const AudioInputParams& params) {
             m_paramsChanges.send(params);
         });
@@ -222,8 +222,13 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
 
     setName(std::string("Source[") + m_synth->name() + "]");
 
-    m_params = isStandIn ? requiredParams : m_synth->params(); // FontDaw (FD-351)
+    m_params = m_isStandIn ? requiredParams : m_synth->params(); // FontDaw (FD-351)
     m_paramsChanges.send(m_params);
+}
+
+bool EventAudioNode::playsStandIn() const // FontDaw (FD-351)
+{
+    return m_isStandIn;
 }
 
 async::Channel<AudioInputParams> EventAudioNode::inputParamsChanged() const
