@@ -114,6 +114,8 @@ OSXDirectAudioDriver::OSXDirectAudioDriver()
 
 OSXDirectAudioDriver::~OSXDirectAudioDriver()
 {
+    //! FontDaw (FD-336): the value, not the pointer: a listener may still be copying the pointer on its thread
+    *m_alive = false;
     removeDeviceMapListener();
     doClose();
 }
@@ -1041,13 +1043,15 @@ void OSXDirectAudioDriver::logError(const std::string message, OSStatus error)
 //! do. So a listener must return at once: it must not wait for a lock that the main thread can hold while it
 //! opens or closes a device (m_devicesMutex, or the main thread's message queue, which notify() needs).
 //! The driver is destroyed on the main thread, so a queued block either runs before that or finds it gone.
+//! The token's value is only read and written on the main thread.
 void OSXDirectAudioDriver::callOnMainThread(void (OSXDirectAudioDriver::* method)())
 {
     OSXDirectAudioDriver* driver = this;
     std::weak_ptr<bool> alive = m_alive;
 
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (!alive.expired()) {
+        const std::shared_ptr<bool> token = alive.lock();
+        if (token && *token) {
             (driver->*method)();
         }
     });

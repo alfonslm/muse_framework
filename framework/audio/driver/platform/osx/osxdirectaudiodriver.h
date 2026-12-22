@@ -93,7 +93,7 @@ private:
     bool m_deviceMapListenerRegistered = false;
     bool m_defaultDeviceListenerRegistered = false; // FontDaw (FD-230)
     std::atomic<bool> m_followsSystemDefault { false }; // FontDaw (FD-230)
-    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // FontDaw (FD-336): expires with the driver
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // FontDaw (FD-336): false once the driver is being destroyed
 };
 }
 #endif // MUSE_AUDIO_OSXDIRECTAUDIODRIVER_H
