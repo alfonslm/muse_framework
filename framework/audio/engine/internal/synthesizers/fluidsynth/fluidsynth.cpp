@@ -269,6 +269,13 @@ void FluidSynth::setMode(const ProcessMode mode)
         return;
     }
 
+    //! FontDaw (FD-353): an export starts with a new synth, and playback after it too. Otherwise what still sounds
+    //! goes into the export, or from it into playback: after a notes off (doFlushSound) the voices sound on in
+    //! their release, and fluid_synth_system_reset() sends a notes off itself, so it does not stop them either
+    if (m_fluid->synth && (m_mode == ProcessMode::PlayingOffline || mode == ProcessMode::PlayingOffline)) {
+        recreateFluidInstance();
+    }
+
     AbstractSynthesizer::setMode(mode);
 
     m_sequencer.setActive(isModePlaying(mode));
@@ -302,6 +309,12 @@ void FluidSynth::setOutputSpec(const OutputSpec& spec)
         fluid_settings_setnum(m_fluid->settings, "synth.sample-rate", static_cast<double>(spec.sampleRate));
     }
 
+    recreateFluidInstance();
+}
+
+//! FontDaw (FD-353): was the end of setOutputSpec()
+void FluidSynth::recreateFluidInstance()
+{
     if (m_fluid->synth) {
         delete_fluid_synth(m_fluid->synth);
     }

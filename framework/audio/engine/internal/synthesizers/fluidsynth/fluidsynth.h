@@ -100,6 +100,7 @@ private:
     };
 
     void createFluidInstance();
+    void recreateFluidInstance(); // FontDaw (FD-353)
 
     void doFlushSound();
 
