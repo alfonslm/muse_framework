@@ -226,10 +226,10 @@ std::string makeSoundFont()
     return file.data();
 }
 
-OutputSpec spec(samples_t block)
+OutputSpec spec(samples_t block, sample_rate_t rate = RATE)
 {
     OutputSpec s;
-    s.sampleRate = RATE;
+    s.sampleRate = rate;
     s.samplesPerChannel = block;
     s.audioChannelCount = 2;
     return s;
@@ -288,10 +288,10 @@ protected:
     }
 
     //! As the engine makes one: the driver's spec, idle
-    std::unique_ptr<FluidSynth> makeSynth() const
+    std::unique_ptr<FluidSynth> makeSynth(sample_rate_t liveRate = RATE) const
     {
         auto synth = std::make_unique<FluidSynth>(AudioSourceParams());
-        EXPECT_TRUE(synth->init(spec(LIVE_BLOCK)));
+        EXPECT_TRUE(synth->init(spec(LIVE_BLOCK, liveRate)));
         EXPECT_TRUE(synth->addSoundFonts({ io::path_t(s_soundFont) }));
         synth->setPreset(PROGRAM);
 
@@ -334,13 +334,13 @@ protected:
         synth.flushSound();
     }
 
-    static std::vector<float> exportAll(FluidSynth& synth, samples_t frames = RATE * 2)
+    static std::vector<float> exportAll(FluidSynth& synth, samples_t frames = RATE * 2, sample_rate_t liveRate = RATE)
     {
         seekToStart(synth);
         setMode(synth, ProcessMode::PlayingOffline);
         synth.setOutputSpec(spec(EXPORT_BLOCK));
         std::vector<float> result = render(synth, frames, EXPORT_BLOCK);
-        synth.setOutputSpec(spec(LIVE_BLOCK));
+        synth.setOutputSpec(spec(LIVE_BLOCK, liveRate));
         setMode(synth, ProcessMode::Idle);
         seekToStart(synth);
         return result;
@@ -422,4 +422,20 @@ TEST_F(Audio_FluidSynthTailTests, PlaybackAfterExport_IsLikeThatOfANewSynth)
     const std::vector<float> live = playIntoNote(*used, LIVE_BLOCK);
     EXPECT_EQ(peak(live, FRAMES_BEFORE_NOTE), 0.f);
     EXPECT_EQ(firstDifference(live, fresh), -1);
+}
+
+//! The driver runs at another sample rate than the export: setOutputSpec() makes a new synth then, too
+TEST_F(Audio_FluidSynthTailTests, OtherSampleRateForPlayback_IsLikeANewSynth)
+{
+    constexpr sample_rate_t LIVE_RATE = 48000;
+    const std::vector<float> freshExport = exportAll(*makeSynth(LIVE_RATE), RATE * 2, LIVE_RATE);
+    const std::vector<float> freshLive = playIntoNote(*makeSynth(LIVE_RATE));
+    EXPECT_EQ(firstDifference(freshExport, exportAll(*makeSynth())), -1);
+
+    auto used = makeSynth(LIVE_RATE);
+    EXPECT_EQ(firstDifference(playIntoNote(*used), freshLive), -1);
+    EXPECT_EQ(firstDifference(exportAll(*used, RATE * 2, LIVE_RATE), freshExport), -1);
+
+    exportAll(*used, RATE - 7, LIVE_RATE); // aborted in the note
+    EXPECT_EQ(firstDifference(playIntoNote(*used), freshLive), -1);
 }

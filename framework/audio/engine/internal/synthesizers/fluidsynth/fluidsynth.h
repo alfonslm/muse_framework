@@ -124,6 +124,7 @@ private:
     KeyTuning m_tuning;
 
     bool m_flushSoundRequested = false;
+    bool m_isUsed = false; // FontDaw (FD-353): it has played since it was made
 };
 
 using FluidSynthPtr = std::shared_ptr<FluidSynth>;
