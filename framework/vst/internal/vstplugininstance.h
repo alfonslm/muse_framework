@@ -141,6 +141,7 @@ private:
 
     void syncControllerToComponentState();
     void rescanParams();
+    std::optional<muse::audio::AudioUnitConfig> readState(); // FontDaw (FD-344): split out of rescanParams()
     void setPluginConfig(const muse::audio::AudioUnitConfig& config);
 
     VstPluginInstanceId m_id = 0;
@@ -162,6 +163,10 @@ private:
     //! once, which every owner of an instance asks for when it has loaded (with an empty config when nothing is stored)
     bool m_isConfigApplied = false;
     bool m_reportPending = false;
+
+    //! FontDaw (FD-344): what the plugin held after it refused its stored state. The stored state stays in the project until
+    //! the plugin reports a change, or holds something else when its editor closes
+    std::optional<muse::audio::AudioUnitConfig> m_stateAfterRefusal;
 
     std::optional<uint32_t> m_processContextRequirements;
 
