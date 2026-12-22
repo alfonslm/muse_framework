@@ -510,6 +510,13 @@ void VstPluginInstance::rescanParams()
         return;
     }
 
+    //! FontDaw (FD-344 vst-state-gap): until its stored state has been restored, the plugin holds its default
+    //! state. Reported, it would replace the stored state in the project, and the next save would write it.
+    if (!m_isConfigApplied) {
+        m_reportPending = true;
+        return;
+    }
+
     //! NOTE Traced: a plugin may rebuild internal data while its state is read or written on the
     //! main thread, at the same time as process() runs on the audio thread
     const bool traced = trace::isEnabled();
@@ -582,6 +589,11 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
     auto controllerState = config.find(CONTROLLER_STATE_KEY.data());
 
     if (componentState == config.end() && controllerState == config.end()) {
+        //! FontDaw (FD-344): nothing is stored, so nothing can be lost: a change reported while loading goes out now
+        m_isConfigApplied = true;
+        if (m_reportPending) {
+            rescanParams();
+        }
         return;
     }
 
@@ -626,6 +638,9 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
     } catch (...) {
         LOGW() << "Controller state restore failed: " << m_resourceId;
     }
+
+    //! FontDaw (FD-344): last, because a plugin may run an event loop while it restores (a dialog about missing files)
+    m_isConfigApplied = true;
 }
 
 PluginViewPtr VstPluginInstance::createView() const
