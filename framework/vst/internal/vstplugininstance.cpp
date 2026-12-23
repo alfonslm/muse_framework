@@ -650,7 +650,8 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
         if (controllerState != config.end() && !controllerState->second.empty()) {
             stateBufferFromString(m_controllerStateBuffer, const_cast<char*>(controllerState->second.data()),
                                   controllerState->second.size());
-            controller->setState(&m_controllerStateBuffer);
+            const Steinberg::tresult res = controller->setState(&m_controllerStateBuffer);
+            refused = refused || (res != Steinberg::kResultOk && res != Steinberg::kNotImplemented); // FontDaw (FD-344)
         }
     } catch (...) {
         refused = true; // FontDaw (FD-344)

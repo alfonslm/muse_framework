@@ -114,6 +114,7 @@ protected:
         params.active = true;
         if (storedState) {
             params.configuration[STATE_KEY] = *storedState;
+            params.configuration[std::string(CONTROLLER_STATE_KEY)] = "stored controller";
         }
 
         m_instance = std::make_shared<VstPluginInstance>(PLUGIN_ID);
@@ -214,6 +215,21 @@ TEST_F(Vst_StateGapTests, ClosingTheEditorAfterARefusedStateKeepsTheStoredOne)
     processAll();
 
     EXPECT_EQ(projectState(), "stored");
+    EXPECT_TRUE(m_reported.empty());
+}
+
+//! The same when only the controller refuses its part
+TEST_F(Vst_StateGapTests, ClosingTheEditorAfterTheControllerRefusedKeepsWhatIsStored)
+{
+    m_plugin->controllerRefusesState = true;
+    addEffect("stored");
+    processAll();
+    const audio::AudioUnitConfig stored = m_fx->params().configuration;
+
+    m_instance->refreshConfig();
+    processAll();
+
+    EXPECT_EQ(m_fx->params().configuration, stored);
     EXPECT_TRUE(m_reported.empty());
 }
 
