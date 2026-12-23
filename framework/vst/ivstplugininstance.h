@@ -44,6 +44,14 @@ public:
     virtual bool isLoaded() const = 0;
     virtual async::Notification loadingCompleted() const = 0;
 
+    //! FontDaw (FD-303 open-stall): the plugin could not be loaded and never will be: loadingCompleted() does not come
+    virtual bool hasFailed() const { return false; }
+    virtual async::Notification loadingFailed() const { return {}; }
+
+    //! FontDaw (FD-303): the stored state was given to the instance before its load and is in when loadingCompleted() comes, so
+    //! the owner does not send it (IVstConfiguration::loadPluginsOneByOne)
+    virtual bool hasInitialConfig() const { return false; }
+
     virtual PluginViewPtr createView() const = 0;
     virtual PluginControllerPtr controller() const = 0;
     virtual PluginComponentPtr component() const = 0;

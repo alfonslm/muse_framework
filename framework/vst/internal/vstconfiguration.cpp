@@ -57,6 +57,16 @@ async::Channel<io::paths_t> VstConfiguration::userVstDirectoriesChanged() const
     return m_userVstDirsChanged;
 }
 
+bool VstConfiguration::loadPluginsOneByOne() const
+{
+    return m_loadPluginsOneByOne;
+}
+
+void VstConfiguration::setLoadPluginsOneByOne(bool value)
+{
+    m_loadPluginsOneByOne = value;
+}
+
 std::string VstConfiguration::usedVstView() const
 {
     return settings()->value(USED_VST_VIEW).toString();

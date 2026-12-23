@@ -150,6 +150,7 @@ Ret SoundTrackWriter::writeStreaming()
     const samples_t audioEnd = m_leadingSilenceSamples + m_dataSamples;
     const size_t channelCount = m_encoderPtr->format().outputSpec.audioChannelCount;
     samples_t trimLeft = m_latencyTrim;
+    samples_t renderFrame = 0; // FontDaw (FD-221): the trimmed frames included
     while (framesWritten < audioEnd && !m_isAborted) {
         const samples_t toEncode = audioEnd - framesWritten;
         const samples_t chunk = static_cast<samples_t>(
@@ -158,6 +159,11 @@ Ret SoundTrackWriter::writeStreaming()
         //! NOTE The mixer mixes additively and relies on the caller to zero the output buffer
         //! (real time does this via AudioEngine::fillSilent), so clear it before each block.
         std::fill(m_intermBuffer.begin(), m_intermBuffer.end(), 0.f);
+
+        if (m_playhead) {
+            m_playhead->setFrame(renderFrame);
+        }
+        renderFrame += chunk;
 
         m_source->process(m_intermBuffer.data(), chunk);
 

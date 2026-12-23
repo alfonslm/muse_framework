@@ -52,7 +52,10 @@ VstSynthesiser::VstSynthesiser(const TrackId trackId, const muse::audio::AudioIn
 
 VstSynthesiser::~VstSynthesiser()
 {
-    instancesRegister()->unregisterInstrPlugin(m_params.resourceMeta.id, m_trackId);
+    //! FontDaw (FD-348 editor-after-change): only its own instance. The track may have a new synthesiser with the same plugin by now
+    if (m_pluginPtr) {
+        instancesRegister()->unregisterById(m_pluginPtr->id());
+    }
 }
 
 void VstSynthesiser::init(const OutputSpec& spec)
@@ -65,16 +68,23 @@ void VstSynthesiser::init(const OutputSpec& spec)
 
     m_volumeGainChanges.reserve(64);
 
-    m_pluginPtr = instancesRegister()->makeAndRegisterInstrPlugin(m_params.resourceMeta.id, m_trackId);
+    m_pluginPtr = instancesRegister()->makeAndRegisterInstrPlugin(m_params.resourceMeta.id, m_trackId, m_params.configuration);
 
     m_vstAudioClient->init(PluginType::Instrument, m_pluginPtr);
 
     auto onPluginLoaded = [this]() {
-        m_pluginPtr->updatePluginConfig(m_params.configuration);
+        if (!m_pluginPtr->hasInitialConfig()) { // FontDaw (FD-303)
+            m_pluginPtr->updatePluginConfig(m_params.configuration);
+        }
         m_vstAudioClient->setOutputSpec(m_outputSpec);
         m_vstAudioClient->loadSupportedParams();
         m_sequencer.init(m_vstAudioClient->paramsMapping(SUPPORTED_CONTROLLERS), m_useDynamicEvents);
         applyKeyswitchMap();
+
+        //! FontDaw (FD-303 open-stall): notes heard while editing before the instrument was there are dropped: kept, they would all
+        //! sound now. Playing may have gone on meanwhile, and process() is what moves the position
+        m_sequencer.flushOffstream();
+        m_positionFromPlayhead = true;
         m_inited = true;
     };
 
@@ -196,7 +206,10 @@ void VstSynthesiser::setMode(const muse::audio::ProcessMode mode)
     }
 
     m_vstAudioClient->setIsPlaying(isActive);
-    m_vstAudioClient->setIsActive(isActive);
+    //! FontDaw (FD-303): the set-up starts the plugin; nothing does before it
+    if (m_inited) {
+        m_vstAudioClient->setIsActive(isActive);
+    }
 
     m_vstAudioClient->setIsOffline(mode == ProcessMode::PlayingOffline);
 
@@ -245,8 +258,16 @@ void VstSynthesiser::setOutputSpec(const audio::OutputSpec& spec)
 
 samples_t VstSynthesiser::process(float* buffer, samples_t samplesPerChannel)
 {
-    if (!buffer) {
+    if (!buffer || !m_inited) { // FontDaw (FD-303)
         return 0;
+    }
+
+    //! FontDaw (FD-303)
+    if (m_positionFromPlayhead) {
+        m_positionFromPlayhead = false;
+        if (m_sequencer.isActive() && m_playheadPosition && m_playheadPosition->currentPosition().isValid()) {
+            setPlaybackPosition(m_playheadPosition->currentPosition());
+        }
     }
 
     const msecs_t nextMsecs = samplesToMsecs(samplesPerChannel, m_outputSpec.sampleRate);
