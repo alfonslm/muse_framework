@@ -52,6 +52,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/fxchain_tests.cpp
     # FontDaw (FD-351)
     ${CMAKE_CURRENT_LIST_DIR}/eventaudionode_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/testsynthfactory.h
 )
 
 # FontDaw: these test the WAV encoder and the sound track writer, which are built only with audio export
