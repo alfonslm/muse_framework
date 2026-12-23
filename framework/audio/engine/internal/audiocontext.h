@@ -228,6 +228,7 @@ private:
     //! Pulls the latencies and, when they differ from the applied ones (or `force`), plans and applies
     void updateLatencyCompensation(ApplyIn in, bool force = false);
     std::vector<FxChainPtr> allFxChains() const;
+    void setPlayheadOfAllTracks(const PlayheadPositionPtr& playheadPosition); // FontDaw (FD-221)
     void clearAllCompensation();
 #ifdef MUSE_MODULE_AUDIO_EXPORT
     soundtrack::ExportCompensation makeExportCompensation(const std::map<TrackId, size_t>& trackIndexById,
