@@ -40,7 +40,7 @@ class Global_Async_QueuePoolTests : public ::testing::Test, public async::Asynca
 //! QueuePool::processMessages holds the thread's mutex while it runs the ports, and the first send from another
 //! thread to this one registers a port under the same mutex. So a message that waits for that thread never ends.
 //! DISABLED: fails until the larger fix, processMessages running the ports without holding the mutex
-//! (F9 in FontDaw's FRAMEWORK_CHANGES.md). Enable it with that fix.
+//! (F11 in FontDaw's FRAMEWORK_CHANGES.md). Enable it with that fix.
 //! The wait has a timeout, so the test fails rather than hangs when it is run.
 TEST_F(Global_Async_QueuePoolTests, DISABLED_SendFromOtherThreadWhilePortIsRunning)
 {
