@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <atomic>
+
 #include "ivstconfiguration.h"
 
 namespace muse::vst {
@@ -33,11 +35,16 @@ public:
     void setUserVstDirectories(const io::paths_t& paths) override;
     async::Channel<io::paths_t> userVstDirectoriesChanged() const override;
 
+    //! FontDaw (FD-303 open-stall)
+    bool loadPluginsOneByOne() const override;
+    void setLoadPluginsOneByOne(bool value) override;
+
     // dev
     std::string usedVstView() const override;
     void setUsedVstView(const std::string& code) override;
 
 private:
     async::Channel<io::paths_t> m_userVstDirsChanged;
+    std::atomic_bool m_loadPluginsOneByOne = false; // read on the engine thread
 };
 }

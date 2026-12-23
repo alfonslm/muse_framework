@@ -86,11 +86,13 @@ public:
 
     std::vector<FxCall> fxCalls;
 
-    IVstPluginInstancePtr makeAndRegisterInstrPlugin(const audio::AudioResourceId&, const audio::TrackId) override { return nullptr; }
+    IVstPluginInstancePtr makeAndRegisterInstrPlugin(const audio::AudioResourceId&, const audio::TrackId,
+                                                     const audio::AudioUnitConfig&) override { return nullptr; }
 
     IVstPluginInstancePtr makeAndRegisterFxPlugin(const audio::AudioResourceId&, const audio::TrackId trackId,
                                                   const audio::AudioFxChainOrder chainOrder,
-                                                  const std::optional<ara::AraBindContext>& araContext) override
+                                                  const std::optional<ara::AraBindContext>& araContext,
+                                                  const audio::AudioUnitConfig&) override
     {
         fxCalls.push_back({ trackId, chainOrder, araContext });
         return std::make_shared<FakeInstance>();

@@ -68,12 +68,14 @@ void VstSynthesiser::init(const OutputSpec& spec)
 
     m_volumeGainChanges.reserve(64);
 
-    m_pluginPtr = instancesRegister()->makeAndRegisterInstrPlugin(m_params.resourceMeta.id, m_trackId);
+    m_pluginPtr = instancesRegister()->makeAndRegisterInstrPlugin(m_params.resourceMeta.id, m_trackId, m_params.configuration);
 
     m_vstAudioClient->init(PluginType::Instrument, m_pluginPtr);
 
     auto onPluginLoaded = [this]() {
-        m_pluginPtr->updatePluginConfig(m_params.configuration);
+        if (!m_pluginPtr->hasInitialConfig()) { // FontDaw (FD-303)
+            m_pluginPtr->updatePluginConfig(m_params.configuration);
+        }
         m_vstAudioClient->setOutputSpec(m_outputSpec);
         m_vstAudioClient->loadSupportedParams();
         m_sequencer.init(m_vstAudioClient->paramsMapping(SUPPORTED_CONTROLLERS), m_useDynamicEvents);
