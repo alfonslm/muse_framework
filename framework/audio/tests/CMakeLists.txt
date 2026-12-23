@@ -48,7 +48,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/latencycompensation_tests.cpp
     # FontDaw (FD-284)
     ${CMAKE_CURRENT_LIST_DIR}/audiodropouts_tests.cpp
-    # FontDaw (FD-345)
+    # FontDaw (FD-345 fx-dropped)
     ${CMAKE_CURRENT_LIST_DIR}/fxchain_tests.cpp
     # FontDaw (FD-351)
     ${CMAKE_CURRENT_LIST_DIR}/eventaudionode_tests.cpp
@@ -70,6 +70,7 @@ endif()
 if (NOT WEBENGINE_FACADE_MODE)
     list(APPEND MODULE_TEST_SRC
         ${CMAKE_CURRENT_LIST_DIR}/fluidsynthspec_tests.cpp
+        ${CMAKE_CURRENT_LIST_DIR}/fluidsynthtail_tests.cpp # FontDaw (FD-353)
         )
 endif()
 

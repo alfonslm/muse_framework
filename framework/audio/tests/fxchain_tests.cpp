@@ -25,11 +25,14 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <set>
+#include <string>
 #include <vector>
 
 #include "async/asyncable.h"
 
 #include "audio/common/audioutils.h"
+#include "audio/engine/internal/fx/abstractfxresolver.h"
 #include "audio/engine/internal/fx/musefxresolver.h"
 #include "audio/engine/internal/nodes/fxchain.h"
 
@@ -172,6 +175,46 @@ TEST_F(Audio_FxChainTests, EveryListedBuiltInEffectIsMade)
         EXPECT_TRUE(isBuiltInEffectFound(meta.id));
         EXPECT_EQ(resolver.resolveFxList(1, { { 0, params } }, OutputSpec { 48000, 64, 2 }).size(), 1u) << meta.id;
     }
+}
+
+//! Finds the effects of `installed`, and makes them as the real resolvers do: what is there already is kept
+class TestResolver : public fx::AbstractFxResolver
+{
+public:
+    std::set<std::string> installed;
+
+    AudioResourceMetaList resolveResources() const override { return {}; }
+
+protected:
+    IFxProcessorPtr createMasterFx(const AudioFxParams& params, const OutputSpec&) const override { return make(params); }
+    IFxProcessorPtr createTrackFx(const TrackId, const AudioFxParams& params, const OutputSpec&) const override { return make(params); }
+
+private:
+    IFxProcessorPtr make(const AudioFxParams& params) const
+    {
+        return installed.count(params.resourceMeta.id) > 0 ? std::make_shared<TestFx>(params) : nullptr;
+    }
+};
+
+//! A missing plugin has been installed, and the user changes another effect of the track: the found one is made with its stored
+//! state, and the one that runs stays the same
+TEST_F(Audio_FxChainTests, AFoundEffectIsMadeWithTheNextChangeOfTheChain)
+{
+    const OutputSpec outputSpec { 48000, 64, 2 };
+    AudioFxChain spec { { 0, vstFx("Missing", 0, "stored state") }, { 1, vstFx("Running", 1, "a") } };
+    TestResolver resolver;
+    resolver.installed = { "Running" };
+
+    const std::vector<IFxProcessorPtr> before = resolver.resolveFxList(1, spec, outputSpec);
+    ASSERT_EQ(before.size(), 1u);
+
+    resolver.installed.insert("Missing");
+    spec.at(1).active = false;
+    const std::vector<IFxProcessorPtr> after = resolver.resolveFxList(1, spec, outputSpec);
+
+    ASSERT_EQ(after.size(), 2u);
+    EXPECT_EQ(after.at(0)->params(), spec.at(0));
+    EXPECT_EQ(after.at(1), before.at(0));
 }
 
 //! A slot the user has emptied ("No effect") goes, as before

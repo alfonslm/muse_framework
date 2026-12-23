@@ -44,7 +44,7 @@ IFxProcessorPtr createFxProcessor(const AudioFxParams& fxParams, const OutputSpe
 
 AudioResourceMetaList MuseFxResolver::resolveResources() const
 {
-    return builtInEffects(); // FontDaw (FD-345)
+    return builtInEffects(); // FontDaw (FD-345 fx-dropped): add an effect there and in createFxProcessor()
 }
 
 IFxProcessorPtr MuseFxResolver::createMasterFx(const AudioFxParams& fxParams, const OutputSpec& outputSpec) const

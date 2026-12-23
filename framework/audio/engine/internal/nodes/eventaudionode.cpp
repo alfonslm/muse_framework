@@ -132,7 +132,7 @@ void EventAudioNode::seek(const TimePosition& position, const bool flushSound)
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -151,7 +151,7 @@ void EventAudioNode::flush()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -200,7 +200,12 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
         synth = audioFactory()->makeDefaultSynth(m_trackId);
         if (!synth.val) {
             LOGE() << "Default synth not found!";
-            m_params = requiredParams; // FontDaw (FD-351): the app saves what the node reports, also when nothing can play
+            //! FontDaw (FD-351): the track is silent; the app saves what the node reports, also when nothing can play
+            if (m_synth) {
+                m_synth->paramsChanged().disconnect(this);
+                m_synth = nullptr;
+            }
+            m_params = requiredParams;
             return;
         }
     }
@@ -236,7 +241,7 @@ void EventAudioNode::prepareToPlay()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -247,8 +252,8 @@ bool EventAudioNode::readyToPlay() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
-        return false;
+    if (!m_synth) {
+        return true; // FontDaw (FD-351 missing-vsti): silent, so there is nothing to wait for
     }
 
     return m_synth->readyToPlay();
@@ -258,7 +263,7 @@ async::Notification EventAudioNode::readyToPlayChanged() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return {};
     }
 
@@ -269,7 +274,7 @@ bool EventAudioNode::hasPendingChunks() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return false;
     }
 
@@ -280,7 +285,7 @@ void EventAudioNode::processInput()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -291,7 +296,7 @@ InputProcessingProgress EventAudioNode::inputProcessingProgress() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return {};
     }
 
@@ -302,7 +307,7 @@ void EventAudioNode::clearCache()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
