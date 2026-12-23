@@ -253,8 +253,64 @@ TEST_F(Vst_StateGapTests, AChangeReportedAfterARefusedStateIsTakenOver)
     addEffect("stored");
     processAll();
 
+    m_plugin->state = "edited";
     m_plugin->reportChange();
     processAll();
 
-    EXPECT_EQ(projectState(), "default");
+    EXPECT_EQ(projectState(), "edited");
+}
+
+//! The plug-in refuses the state and reports a change by itself, while it still holds its default state
+TEST_F(Vst_StateGapTests, AReportWithoutAChangeAfterARefusedStateKeepsTheStoredOne)
+{
+    m_plugin->refusesState = true;
+    addEffect("stored");
+    processAll();
+
+    m_plugin->reportChange();
+    processAll();
+    EXPECT_EQ(projectState(), "stored");
+    EXPECT_TRUE(m_reported.empty());
+
+    //! What the user changes afterwards is taken over
+    m_plugin->state = "edited";
+    m_plugin->reportChange();
+    processAll();
+    EXPECT_EQ(projectState(), "edited");
+}
+
+//! The report is already on its way when the state is refused
+TEST_F(Vst_StateGapTests, AReportQueuedBeforeTheRefusalKeepsTheStoredState)
+{
+    m_plugin->refusesState = true;
+    m_plugin->reportsChangeWhileLoading = true;
+    addEffect("stored");
+    processAll();
+
+    EXPECT_EQ(projectState(), "stored");
+    EXPECT_TRUE(m_reported.empty());
+}
+
+//! A plug-in that throws while its state is restored, and again when it is asked for its state
+TEST_F(Vst_StateGapTests, APluginThatThrowsKeepsTheStoredState)
+{
+    m_plugin->throwsInSetState = true;
+    m_plugin->throwsInGetState = false;
+    addEffect("stored");
+    async::processMessages(); // loaded; the restore is queued
+    m_plugin->throwsInGetState = true;
+    processAll();
+    EXPECT_EQ(projectState(), "stored");
+
+    //! It works again. What it holds is not known to be an edit, so the stored state stays, until it changes
+    m_plugin->throwsInGetState = false;
+    m_instance->refreshConfig();
+    processAll();
+    EXPECT_EQ(projectState(), "stored");
+    EXPECT_TRUE(m_reported.empty());
+
+    m_plugin->state = "edited";
+    m_instance->refreshConfig();
+    processAll();
+    EXPECT_EQ(projectState(), "edited");
 }

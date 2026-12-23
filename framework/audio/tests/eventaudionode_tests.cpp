@@ -106,15 +106,32 @@ TEST_F(Audio_EventAudioNodeTests, AFoundSoundAfterAMissingOneIsReported)
     EXPECT_EQ(m_reported.back().resourceMeta.id, "Found");
 }
 
-//! No stand-in can be made either: the track is silent, and still keeps its stored params
-TEST_F(Audio_EventAudioNodeTests, AMissingInstrumentWithoutADefaultSynthKeepsItsStoredParams)
+//! No stand-in can be made either: the track is silent and keeps its stored params, and the rest of the project plays
+TEST_F(Audio_EventAudioNodeTests, WithoutADefaultSynthTheTrackIsSilentAndKeepsItsStoredParams)
 {
+    //! The track had a sound before: it must not go on under the new params
+    m_node->applyInputParams(inputParams("Found", AudioResourceType::VstPlugin, "a"));
+    const std::shared_ptr<TestSynth> old = m_factory->last;
     m_factory->hasDefaultSynth = false;
 
     const AudioInputParams stored = inputParams("Missing", AudioResourceType::VstPlugin, "stored state");
     m_node->applyInputParams(stored);
+    m_reported.clear();
+    old->reportChange();
 
     EXPECT_EQ(m_node->inputParams(), stored);
+    EXPECT_TRUE(m_reported.empty());
+
+    //! The player waits for every track before it starts: this one has nothing to wait for
+    EXPECT_TRUE(m_node->readyToPlay());
+    m_node->prepareToPlay();
+    m_node->seek(TimePosition::fromTime(1.0, 48000));
+    m_node->flush();
+    EXPECT_FALSE(m_node->hasPendingChunks());
+
+    std::vector<float> buffer(128, 0.f);
+    m_node->process(buffer.data(), 64);
+    EXPECT_EQ(buffer, std::vector<float>(128, 0.f));
 }
 
 //! Not changed by FD-351: a missing SoundFont is still replaced (FD-175, FD-352)
