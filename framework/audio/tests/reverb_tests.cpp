@@ -352,6 +352,7 @@ TEST(Audio_ReverbTests, ProcessAllocatesNothing_ChangingBlockSizes)
 
     for (audioch_t channels : { 1, 2 }) {
         expectNoAllocations(*makeReverb(makeSpec(44100, channels)), channels, CHANGING_BLOCKS);
+        expectNoAllocations(*makeReverb(makeSpec(44100, channels, 8192)), channels, CHANGING_BLOCKS);
     }
 }
 
@@ -434,6 +435,10 @@ TEST(Audio_ReverbTests, ChangingBlockSizesKeepTheTail)
 
         EXPECT_TRUE(sameBits(render(*makeReverb(spec), in, channels, CHANGING_BLOCKS), expected));
         EXPECT_TRUE(sameBits(render(*makeReverb(spec), in, channels, OVERSIZED_BLOCKS), expected));
+
+        // prepared for the largest of the blocks, so that none is processed in pieces
+        const OutputSpec largeSpec = makeSpec(48000, channels, 8192);
+        EXPECT_TRUE(sameBits(render(*makeReverb(largeSpec), in, channels, CHANGING_BLOCKS), expected));
     }
 }
 

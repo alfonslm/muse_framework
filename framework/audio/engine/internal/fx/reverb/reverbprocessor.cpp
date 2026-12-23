@@ -208,10 +208,6 @@ static inline const int* _delayTimesForN(int n)
     }
 }
 
-//! FontDaw (FD-355): the smallest block size that is prepared for. As in the mixer: a block can be larger than
-//! the spec says (an export renders in its own block size)
-static constexpr int32_t MIN_PREPARED_BLOCK = 8192;
-
 static inline float _sqrt_sign(float x)
 {
     return std::copysign(std::sqrt(std::abs(x)), x);
@@ -377,7 +373,7 @@ void ReverbProcessor::resetState()
 void ReverbProcessor::process(float* buffer, samples_t sampleCount, samples_t)
 {
     //! FontDaw (FD-355): nothing is allocated or reset here. All the memory is taken in setFormat(); a smaller
-    //! block uses a part of it, a larger one is processed in pieces of the prepared size
+    //! block uses a part of it, a larger one is processed in pieces of the prepared size, with the same result
     const samples_t preparedBlock = static_cast<samples_t>(m_processor._blockSize);
     if (preparedBlock == 0) {
         return; // no output spec yet
@@ -584,8 +580,6 @@ bool ReverbProcessor::setFormat(audioch_t audioChannelsCount, double sampleRate,
     IF_ASSERT_FAILED(audioChannelsCount > 0 && audioChannelsCount <= 2) {
         return false;
     }
-
-    maximumBlockSize = std::max(maximumBlockSize, MIN_PREPARED_BLOCK); // FontDaw (FD-355)
 
     if (m_signalBuffers) {
         if (audioChannelsCount > m_processor._audioChannelsCount
