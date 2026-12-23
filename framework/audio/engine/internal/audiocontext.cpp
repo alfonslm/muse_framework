@@ -942,11 +942,6 @@ void AudioContext::setSourceParams(const TrackId trackId, const AudioSourceParam
             m_sourceParamsChanged.send(trackId, t->params.source);
             //! FontDaw (FD-232): a new instrument may have another latency (a LongOperation request)
             updateLatencyCompensation(ApplyIn::RunningOperation, true);
-        } else if (auto source = t->chain ? std::dynamic_pointer_cast<AudioSourceNode>(t->chain->source()) : nullptr;
-                   source && source->playsStandIn()) {
-            //! FontDaw (FD-351 missing-vsti): the same instrument again, which was not found: its plugin may be there by now
-            onSourceParamsChanged(*t, params);
-            updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
 }
