@@ -24,6 +24,7 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/vstprocesscontext_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstaudioclient_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstpluginstate_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/vststategap_tests.cpp # FontDaw (FD-344 vst-state-gap)
     ${CMAKE_CURRENT_LIST_DIR}/arabindcontext_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/vstfxresolver_tests.cpp
 )

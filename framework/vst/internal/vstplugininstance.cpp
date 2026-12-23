@@ -510,6 +510,40 @@ void VstPluginInstance::rescanParams()
         return;
     }
 
+    //! FontDaw (FD-344 vst-state-gap): until its stored state has been restored, the plugin holds its default
+    //! state. Reported, it would replace the stored state in the project, and the next save would write it.
+    if (!m_isConfigApplied) {
+        m_reportPending = true;
+        return;
+    }
+
+    const std::optional<muse::audio::AudioUnitConfig> state = readState();
+    if (!state) {
+        return;
+    }
+
+    //! FontDaw (FD-344): the plugin refused its stored state. As long as it holds what it held then, nothing was changed in it, and
+    //! the stored state stays in the project, whoever asks: the plugin or a closing editor
+    if (m_isStateRefused) {
+        if (!m_stateAfterRefusal) {
+            m_stateAfterRefusal = state; // it could not be read at the refusal
+        }
+        if (state == m_stateAfterRefusal) {
+            return;
+        }
+        m_isStateRefused = false;
+        m_stateAfterRefusal.reset();
+    }
+
+    m_pluginSettingsChanges.send(*state);
+}
+
+// FontDaw (FD-344): the plugin's component and controller state, or nothing when it could not be read
+std::optional<muse::audio::AudioUnitConfig> VstPluginInstance::readState()
+{
+    PluginComponentPtr component = m_pluginProvider->component();
+    PluginControllerPtr controller = m_pluginProvider->controller();
+
     //! NOTE Traced: a plugin may rebuild internal data while its state is read or written on the
     //! main thread, at the same time as process() runs on the audio thread
     const bool traced = trace::isEnabled();
@@ -529,19 +563,30 @@ void VstPluginInstance::rescanParams()
     m_componentStateBuffer.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
     m_componentStateBuffer.setSize(0);
 
-    Steinberg::tresult res = component->getState(&m_componentStateBuffer);
+    //! FontDaw (FD-344): also asked of a plugin that has just thrown in setState()
+    Steinberg::tresult res = Steinberg::kResultFalse;
+    try {
+        res = component->getState(&m_componentStateBuffer);
+    } catch (...) {
+        LOGW() << "The plugin threw while its component state was read: " << m_resourceId;
+    }
     if (res != Steinberg::kResultOk && res != Steinberg::kNotImplemented) {
         LOGW() << "Component state scan failed: " << m_resourceId;
-        return;
+        return std::nullopt;
     }
 
     m_controllerStateBuffer.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
     m_controllerStateBuffer.setSize(0);
 
-    res = controller->getState(&m_controllerStateBuffer);
+    res = Steinberg::kResultFalse;
+    try {
+        res = controller->getState(&m_controllerStateBuffer);
+    } catch (...) {
+        LOGW() << "The plugin threw while its controller state was read: " << m_resourceId;
+    }
     if (res != Steinberg::kResultOk && res != Steinberg::kNotImplemented) {
         LOGW() << "Controller state scan failed: " << m_resourceId;
-        return;
+        return std::nullopt;
     }
 
     muse::audio::AudioUnitConfig updatedConfig;
@@ -554,7 +599,7 @@ void VstPluginInstance::rescanParams()
         updatedConfig.emplace(CONTROLLER_STATE_KEY, std::string(m_controllerStateBuffer.getData(), m_controllerStateBuffer.getSize()));
     }
 
-    m_pluginSettingsChanges.send(updatedConfig);
+    return updatedConfig;
 }
 
 void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
@@ -582,6 +627,12 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
     auto controllerState = config.find(CONTROLLER_STATE_KEY.data());
 
     if (componentState == config.end() && controllerState == config.end()) {
+        //! FontDaw (FD-344): nothing is stored, so nothing can be lost: a change reported while loading goes out now
+        m_isConfigApplied = true;
+        if (m_reportPending) {
+            m_reportPending = false;
+            rescanParams();
+        }
         return;
     }
 
@@ -604,6 +655,8 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
         }
     };
 
+    bool refused = false; // FontDaw (FD-344)
+
     try {
         if (componentState != config.end() && !componentState->second.empty()) {
             stateBufferFromString(m_componentStateBuffer, const_cast<char*>(componentState->second.c_str()), componentState->second.size());
@@ -611,9 +664,12 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
             if (component->setState(&m_componentStateBuffer) == Steinberg::kResultOk) {
                 m_componentStateBuffer.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
                 controller->setComponentState(&m_componentStateBuffer);
+            } else {
+                refused = true; // FontDaw (FD-344)
             }
         }
     } catch (...) {
+        refused = true; // FontDaw (FD-344)
         LOGW() << "Component state restore failed: " << m_resourceId;
     }
 
@@ -621,10 +677,24 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
         if (controllerState != config.end() && !controllerState->second.empty()) {
             stateBufferFromString(m_controllerStateBuffer, const_cast<char*>(controllerState->second.data()),
                                   controllerState->second.size());
-            controller->setState(&m_controllerStateBuffer);
+            const Steinberg::tresult res = controller->setState(&m_controllerStateBuffer);
+            refused = refused || (res != Steinberg::kResultOk && res != Steinberg::kNotImplemented); // FontDaw (FD-344)
         }
     } catch (...) {
+        refused = true; // FontDaw (FD-344)
         LOGW() << "Controller state restore failed: " << m_resourceId;
+    }
+
+    //! FontDaw (FD-344): last, because a plugin may run an event loop while it restores (a dialog about missing files)
+    m_isConfigApplied = true;
+
+    m_reportPending = false; // the stored state is the right one, or it was refused (below)
+
+    m_isStateRefused = refused;
+    m_stateAfterRefusal.reset();
+    if (refused) {
+        LOGW() << "The plugin refused its stored state, which stays in the project until the plugin is changed: " << m_resourceId;
+        m_stateAfterRefusal = readState();
     }
 }
 
