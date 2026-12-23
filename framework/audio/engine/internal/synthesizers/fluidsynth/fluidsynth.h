@@ -23,6 +23,7 @@
 #ifndef MUSE_AUDIO_FLUIDSYNTH_H
 #define MUSE_AUDIO_FLUIDSYNTH_H
 
+#include <atomic>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -124,7 +125,7 @@ private:
     KeyTuning m_tuning;
 
     bool m_flushSoundRequested = false;
-    bool m_isUsed = false; // FontDaw (FD-353): it has played since it was made
+    std::atomic<bool> m_isUsed = false; // FontDaw (FD-353): it has rendered since it was made (set by the audio thread)
 };
 
 using FluidSynthPtr = std::shared_ptr<FluidSynth>;

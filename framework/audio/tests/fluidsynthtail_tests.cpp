@@ -25,10 +25,12 @@
 //!
 //! A real FluidSynth plays one held note with a small SoundFont made here, whose release lasts seconds.
 //! The render of a synth that was in use before is compared with that of a new one, sample by sample: a
-//! voice, a controller, a program or a tuning that is left over or not restored shows as a difference.
+//! voice that is left over, or a program, volume, expression or tuning that is not restored, shows as a
+//! difference. Not covered: other controllers, pitch bend and pedals, which no test here sends.
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -264,7 +266,8 @@ class Audio_FluidSynthTailTests : public ::testing::Test
 protected:
     static void SetUpTestSuite()
     {
-        s_soundFont = (std::filesystem::temp_directory_path() / "fontdaw_fluidsynthtail_tests.sf2").string();
+        s_soundFont = (std::filesystem::temp_directory_path() / ("fontdaw_fluidsynthtail_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())
+                                                                 + ".sf2")).string();
         const std::string data = makeSoundFont();
         std::ofstream(s_soundFont, std::ios::binary).write(data.data(), static_cast<std::streamsize>(data.size()));
     }
@@ -279,12 +282,14 @@ protected:
     void SetUp() override
     {
         AudioSanitizer::setupEngineThread();
+        AudioSanitizer::setOperationType(OperationType::LongOperation); // the calls are the ones of an export's operation
         modularity::globalIoc()->registerExport<IAudioEngineConfiguration>("utests", std::make_shared<FakeEngineConfiguration>());
     }
 
     void TearDown() override
     {
         modularity::globalIoc()->unregister<IAudioEngineConfiguration>("utests");
+        AudioSanitizer::setOperationType(OperationType::Undefined);
     }
 
     //! As the engine makes one: the driver's spec, idle
