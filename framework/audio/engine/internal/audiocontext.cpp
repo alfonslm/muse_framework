@@ -531,6 +531,15 @@ std::vector<FxChainPtr> AudioContext::allFxChains() const
     return chains;
 }
 
+//! FontDaw (FD-221): all tracks, the aux channels and the master. Inside an engine operation
+void AudioContext::setPlayheadOfAllTracks(const PlayheadPositionPtr& playheadPosition)
+{
+    for (const Track& t : m_tracks) {
+        t.chain->setPlayheadPosition(playheadPosition);
+    }
+    m_masterTrack.chain->setPlayheadPosition(playheadPosition);
+}
+
 PathLatencies AudioContext::collectLatencies() const
 {
     PathLatencies latencies;
@@ -1446,6 +1455,11 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice,
     Operation func = [this, writer, &ret, &format]() {
         setMode(ProcessMode::PlayingOffline);
 
+        //! FontDaw (FD-221): the player stands still, so what reads a playhead gets one that moves with the export
+        auto playhead = std::make_shared<ExportPlayhead>(m_player, format.outputSpec.sampleRate);
+        setPlayheadOfAllTracks(playhead);
+        writer->setPlayhead(playhead);
+
         //! FontDaw (FD-232, M1): the export's spec first (each plugin runs its setup again and may report
         //! another latency), then the plan from the latencies pulled now, then the trim. This runs inside
         //! the export's LongOperation, so the plan is applied directly
@@ -1458,6 +1472,7 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTrack(io::IODevice& dstDevice,
 
         //! FontDaw (FD-218): the writer set the export's spec on the whole master chain, mixer included
         m_masterTrack.chain->setOutputSpec(outputSpec());
+        setPlayheadOfAllTracks(m_player); // FontDaw (FD-221): also after an abort or an error
         setMode(ProcessMode::Idle);
         m_player->seek(TimePosition::zero(m_outputSpec.sampleRate));
 
@@ -1596,10 +1611,12 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetL
             }
         }
         writer->setCompensation(makeExportCompensation(trackIndexById, format.outputSpec));
+        writer->setPlayer(m_player); // FontDaw (FD-221)
 
         ret = writer->write();
 
         m_mixer->setOutputSpec(outputSpec());
+        setPlayheadOfAllTracks(m_player); // FontDaw (FD-221): also after an abort or an error
         setMode(ProcessMode::Idle);
         m_player->seek(TimePosition::zero(m_outputSpec.sampleRate));
 

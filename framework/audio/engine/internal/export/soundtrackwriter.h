@@ -33,6 +33,7 @@
 #include "../nodes/audionode.h"
 
 #include "abstractaudioencoder.h"
+#include "exportplayhead.h"
 
 namespace muse::io {
 class IODevice;
@@ -58,6 +59,9 @@ public:
     //! them from the start, so the file starts at time 0 and its end is kept
     void setLatencyTrim(samples_t frames) { m_latencyTrim = frames; }
 
+    //! FontDaw (FD-221): moved to each block before it is rendered
+    void setPlayhead(ExportPlayheadPtr playhead) { m_playhead = playhead; }
+
 private:
     Ret writeStreaming();
 
@@ -79,5 +83,6 @@ private:
     std::atomic<bool> m_isAborted = false;
 
     samples_t m_latencyTrim = 0; //!< FontDaw (FD-232)
+    ExportPlayheadPtr m_playhead; //!< FontDaw (FD-221)
 };
 }

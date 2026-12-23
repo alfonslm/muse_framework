@@ -37,6 +37,8 @@
 #include <cmath>
 #include <memory>
 #include <mutex>
+#include <set>
+#include <thread>
 #include <vector>
 
 #include "global/async/processevents.h"
@@ -126,11 +128,15 @@ private:
 //! What PositionFx was told for each block it processed, by every instance of it (the multi-file export
 //! renders on worker threads)
 struct SeenPosition {
+    const void* instance = nullptr;
+    std::thread::id thread;
     double playheadSecs = -1.0; // the playhead given with setPlayheadPosition()
     samples_t blockPosition = 0; // the position given to process()
+    MusicalPosition music;
 };
 std::mutex s_seenPositionsMutex;
 std::vector<SeenPosition> s_seenPositions;
+samples_t s_positionFxLatency = 0; // reported, not done: the test looks at positions only
 
 //! FontDaw (FD-221): writes down where it is told to be; it does nothing to the audio
 class PositionFx : public IFxProcessor
@@ -149,12 +155,18 @@ public:
     void setMode(const ProcessMode) override {}
     bool shouldProcessDuringSilence() const override { return false; }
     void setPlayheadPosition(PlayheadPositionPtr playhead) override { m_playhead = playhead; }
+    samples_t latencySamples() const override { return s_positionFxLatency; }
 
     void process(float*, samples_t, samples_t playbackPosition) override
     {
         SeenPosition seen;
+        seen.instance = this;
+        seen.thread = std::this_thread::get_id();
         seen.playheadSecs = m_playhead ? m_playhead->currentPosition().time().raw() : -1.0;
         seen.blockPosition = playbackPosition;
+        if (m_playhead) {
+            seen.music = m_playhead->musicalPosition(m_playhead->currentPosition()); // as VstFxProcessor asks
+        }
         std::lock_guard lock(s_seenPositionsMutex);
         s_seenPositions.push_back(seen);
     }
@@ -626,6 +638,61 @@ protected:
         Audio_ExportMasterChainTests::SetUp();
         m_context->setDuration(LENGTH);
         s_seenPositions.clear();
+        s_positionFxLatency = 0;
+    }
+
+    void TearDown() override
+    {
+        s_positionFxLatency = 0;
+        Audio_ExportMasterChainTests::TearDown();
+    }
+
+    //! Another track like the first one
+    TrackId addTone()
+    {
+        const std::vector<double> samples(SAMPLE_RATE * 2, SOURCE_LEVEL);
+        const std::vector<uint8_t> wav = tests::makeWav(SAMPLE_RATE, 2, 32, true, samples);
+        io::Buffer wavDevice(wav.data(), wav.size());
+        EXPECT_TRUE(wavDevice.open(io::IODevice::ReadOnly));
+        auto added = m_context->addTrack("clip", &wavDevice, TrackParams {});
+        EXPECT_TRUE(added.ret) << added.ret.toString();
+        return added.val1;
+    }
+
+    static AudioFxChain positionFxChain()
+    {
+        AudioFxParams fx;
+        fx.resourceMeta.id = "PositionFx";
+        fx.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
+        fx.chainOrder = 0;
+        fx.active = true;
+        return { { 0, fx } };
+    }
+
+    std::vector<Stereo> exportFiles(const std::vector<std::vector<TrackId> >& tracksOfFiles)
+    {
+        std::vector<std::unique_ptr<io::Buffer> > files;
+        SoundTrackTargetList targets;
+        for (const std::vector<TrackId>& trackIds : tracksOfFiles) {
+            files.push_back(std::make_unique<io::Buffer>());
+            EXPECT_TRUE(files.back()->open(io::IODevice::ReadWrite));
+            SoundTrackTarget target;
+            target.trackIds.assign(trackIds.begin(), trackIds.end());
+            target.dstDevice = files.back().get();
+            targets.push_back(target);
+        }
+
+        RetVal<SoundTrackResult> result;
+        result.ret = make_ret(Ret::Code::UnknownError);
+        m_context->saveSoundTracks(targets, floatWav(), SoundTracksExportOptions {})
+        .onResolve(nullptr, [&result](const RetVal<SoundTrackResult>& r) { result = r; });
+        async::processMessages();
+
+        std::vector<Stereo> read;
+        for (const auto& file : files) {
+            read.push_back(this->read(*file, result));
+        }
+        return read;
     }
 
     static AutomationEnvelope line(float from, float to)
@@ -729,12 +796,7 @@ protected:
 
     void addPositionFx(TrackId trackId)
     {
-        AudioFxParams fx;
-        fx.resourceMeta.id = "PositionFx";
-        fx.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
-        fx.chainOrder = 0;
-        fx.active = true;
-        m_context->setFxChainParams(trackId, { { 0, fx } });
+        m_context->setFxChainParams(trackId, positionFxChain());
     }
 
     //! The effect is told a position that moves with the blocks, from 0 to the end
@@ -812,4 +874,171 @@ TEST_F(Audio_ExportAutomationTests, MultiFile_EffectPosition)
     addPositionFx(m_trackId);
     exportFile(true);
     expectMovingPosition();
+}
+
+//! Many files at once: every track is at its own place, whichever worker renders it
+TEST_F(Audio_ExportAutomationTests, MultiFile_EachTrackHasItsOwnPosition)
+{
+    std::vector<TrackId> trackIds = { m_trackId };
+    for (int i = 0; i < 23; ++i) {
+        trackIds.push_back(addTone());
+    }
+
+    std::vector<std::vector<TrackId> > files;
+    for (const TrackId trackId : trackIds) {
+        fadeOut(trackId);
+        addPositionFx(trackId);
+        files.push_back({ trackId });
+    }
+    files.push_back(trackIds); // the full score, mixed from what the others rendered
+
+    const std::vector<Stereo> exported = exportFiles(files);
+    ASSERT_EQ(exported.size(), 25u);
+    for (size_t i = 0; i < trackIds.size(); ++i) {
+        expectFadeOut(exported[i]);
+    }
+
+    Stereo score = exported.back();
+    for (float& sample : score.samples) {
+        sample /= static_cast<float>(trackIds.size());
+    }
+    expectFadeOut(score);
+
+    std::map<const void*, size_t> blocks;
+    std::set<std::thread::id> threads;
+    for (const SeenPosition& seen : s_seenPositions) {
+        const size_t block = blocks[seen.instance]++;
+        ASSERT_NEAR(seen.playheadSecs, static_cast<double>(block * 512) / SAMPLE_RATE, 1e-4) << "block " << block;
+        threads.insert(seen.thread);
+    }
+    EXPECT_EQ(blocks.size(), trackIds.size());
+    if (std::thread::hardware_concurrency() > 1) {
+        EXPECT_GT(threads.size(), 1u) << "the test needs several workers";
+    }
+}
+
+//! The aux copies of a worker start at 0 again for each file, and their fader at its value there
+TEST_F(Audio_ExportAutomationTests, MultiFile_AuxFollowsItsAutomationInEveryFile)
+{
+    TrackParams params;
+    params.fxChain = positionFxChain();
+    auto aux = m_context->addAuxTrack("aux", params);
+    ASSERT_TRUE(aux.ret) << aux.ret.toString();
+    fadeOut(aux.val1);
+
+    AuxSendParams send;
+    send.active = true;
+    send.signalAmount = 1.f;
+
+    std::vector<std::vector<TrackId> > files;
+    for (int i = 0; i < 24; ++i) {
+        const TrackId trackId = i == 0 ? m_trackId : addTone();
+        m_context->setAuxSendsParams(trackId, { send });
+        files.push_back({ trackId });
+    }
+
+    for (Stereo& file : exportFiles(files)) {
+        EXPECT_NEAR(file.samples.at(0), 2.f * SOURCE_LEVEL, 0.01f) << "the aux glides from the end of the file before";
+        for (float& sample : file.samples) {
+            sample -= SOURCE_LEVEL; // the dry track is not faded
+        }
+        for (double t : { 0.1, 0.3, 0.5 }) { // below that the subtraction is too coarse
+            EXPECT_NEAR(file.db(t, 0), -DB_PER_SEC * t, DB_PER_SEC * LAG + 0.5f) << "at " << t << " s";
+        }
+    }
+}
+
+//! FD-232: with a latent effect the render runs longer than the score, and the position with it. The file does
+//! not get longer, and the player is not told that the playback ended
+TEST_F(Audio_ExportAutomationTests, PositionRunsOnThroughTheDelayCompensation)
+{
+    s_positionFxLatency = 5000;
+    addPositionFx(m_trackId);
+
+    for (bool multi : { false, true }) {
+        s_seenPositions.clear();
+        const Stereo file = exportFile(multi);
+        EXPECT_EQ(file.samples.size(), static_cast<size_t>(LENGTH * SAMPLE_RATE) * 2);
+
+        expectMovingPosition();
+        const double end = LENGTH + 5000.0 / SAMPLE_RATE;
+        EXPECT_NEAR(s_seenPositions.back().playheadSecs, end, 512.0 / SAMPLE_RATE) << (multi ? "several files" : "one file");
+        EXPECT_EQ(m_context->playbackStatus(), PlaybackStatus::Stopped);
+    }
+}
+
+//! The player's position is back afterwards
+TEST_F(Audio_ExportAutomationTests, LivePlaybackAfterAnExport)
+{
+    fadeOut(m_trackId);
+    addPositionFx(m_trackId);
+
+    for (bool multi : { false, true }) {
+        exportFile(multi);
+        s_seenPositions.clear();
+        expectFadeOut(playLive());
+        expectMovingPosition();
+        async::processMessages();
+    }
+}
+
+//! Also when the export was aborted on the way
+TEST_F(Audio_ExportAutomationTests, LivePlaybackAfterAnAbortedExport)
+{
+    fadeOut(m_trackId);
+    addPositionFx(m_trackId);
+
+    m_context->saveSoundTrackProgressChanged().onReceive(nullptr, [this](int64_t current, int64_t, SaveSoundTrackStage) {
+        if (current >= 30) {
+            m_context->abortSavingAllSoundTracks();
+        }
+    });
+
+    io::Buffer file;
+    ASSERT_TRUE(file.open(io::IODevice::ReadWrite));
+    Ret ret;
+    m_context->saveSoundTrack(file, floatWav()).onResolve(nullptr, [&ret](const RetVal<SoundTrackResult>& r) { ret = r.ret; });
+    async::processMessages();
+    EXPECT_FALSE(ret);
+    EXPECT_LT(s_seenPositions.size(), 60u) << "the export was not aborted";
+
+    s_seenPositions.clear();
+    expectFadeOut(playLive());
+    expectMovingPosition();
+}
+
+//! Without automation an export is what it was: the fader's value from the first sample to the last
+TEST_F(Audio_ExportAutomationTests, FixedFaderIsTheSameFromTheFirstSampleOn)
+{
+    setVolume(m_trackId, -12.f);
+    playLive(); // the fader has arrived
+    async::processMessages();
+
+    for (bool multi : { false, true }) {
+        const Stereo file = exportFile(multi);
+        ASSERT_EQ(file.samples.size(), static_cast<size_t>(LENGTH * SAMPLE_RATE) * 2);
+        for (size_t i = 0; i < file.samples.size(); ++i) {
+            ASSERT_NEAR(file.samples[i], SOURCE_LEVEL * dbToGain(-12.f), 1e-5f) << "frame " << i / 2;
+        }
+    }
+}
+
+//! What a tempo-synced plug-in needs: the tempo and the beat, also after a tempo change
+TEST_F(Audio_ExportAutomationTests, EffectsAreToldTheTempoAfterAChange)
+{
+    MusicalTimeMap map;
+    map.tempo = { { 0.0, 0.0, 2.0 }, { 0.5, 1.0, 1.0 } }; // 120 bpm for one quarter, then 60 bpm
+    map.bars = { { 0.0, 4, 4 } };
+    m_context->setMusicalTimeMap(map);
+    addPositionFx(m_trackId);
+
+    for (bool multi : { false, true }) {
+        s_seenPositions.clear();
+        exportFile(multi);
+        ASSERT_EQ(s_seenPositions.size(), 94u);
+        EXPECT_NEAR(s_seenPositions.at(10).music.bpm, 120.0, 1e-9);
+        EXPECT_NEAR(s_seenPositions.at(10).music.quarters, 10 * 512.0 / SAMPLE_RATE * 2.0, 1e-6);
+        EXPECT_NEAR(s_seenPositions.at(90).music.bpm, 60.0, 1e-9);
+        EXPECT_NEAR(s_seenPositions.at(90).music.quarters, 1.0 + (90 * 512.0 / SAMPLE_RATE - 0.5), 1e-6);
+    }
 }
