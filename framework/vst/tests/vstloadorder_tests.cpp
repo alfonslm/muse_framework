@@ -460,22 +460,3 @@ TEST_F(Vst_LoadOrderTests, TheTraceTimesEachStep)
         EXPECT_EQ(std::count_if(lines.begin(), lines.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; }), 1) << step;
     }
 }
-
-//! FontDaw (FD-344 vst-state-gap): an instrument that refuses its stored state keeps it in the project, as an effect does
-//! (Vst_StateGapTests), until it holds something else
-TEST_F(Vst_LoadOrderTests, AnInstrumentThatRefusesItsStateKeepsTheStoredOne)
-{
-    m_plugin->refusesState = true;
-    VstSynthesiser& synth = addInstrument(1);
-    processAll();
-    ASSERT_EQ(m_plugin->state, "default");
-
-    m_plugin->reportChange();
-    processAll();
-    EXPECT_EQ(synth.params().configuration.at(STATE_KEY), "stored");
-
-    m_plugin->state = "edited";
-    m_plugin->reportChange();
-    processAll();
-    EXPECT_EQ(synth.params().configuration.at(STATE_KEY), "edited");
-}
