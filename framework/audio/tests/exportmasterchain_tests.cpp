@@ -159,7 +159,7 @@ public:
         for (const auto& fx : fxChain) {
             if (fx.second.resourceMeta.id == "SlowLoadingFx") {
                 fxList.push_back(std::make_shared<SlowLoadingFx>(fx.second, false));
-            } else if (trackId <= MASTER_TRACK_ID) { // FontDaw (FD-349): masterFxTrackId()
+            } else if (trackId <= MASTER_TRACK_ID) { // FontDaw (FD-349 shared-master-fx): masterFxTrackId()
                 fxList.push_back(std::make_shared<HalfGainFx>(fx.second));
             }
         }

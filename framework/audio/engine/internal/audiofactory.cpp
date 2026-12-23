@@ -96,7 +96,7 @@ FxChainPtr AudioFactory::makeTrackFxChain(const TrackId trackId, const AudioFxCh
     std::vector<IFxProcessorPtr> fxlist = fxResolver()->resolveFxList(trackId, fxChain, audioEngine()->outputSpec());
 
     FxChainPtr chain = std::make_shared<FxChain>();
-    if (trackId <= MASTER_TRACK_ID) { // FontDaw (FD-349): masterFxTrackId()
+    if (trackId <= MASTER_TRACK_ID) { // FontDaw (FD-349 shared-master-fx): masterFxTrackId()
         chain->setName("FxChain [master]");
     } else {
         chain->setName("FxChain [track " + std::to_string(trackId) + "]");
