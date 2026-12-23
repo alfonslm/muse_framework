@@ -419,6 +419,9 @@ void ParallelSoundTrackWriter::workerLoop(size_t workerIdx)
     //! FontDaw (FD-232): each worker has its own lines; workers without lines use an empty set
     WorkerLines noLines;
     WorkerLines& lines = workerIdx < m_workerLines.size() ? m_workerLines[workerIdx] : noLines;
+    if (workerIdx < m_workerPlayheads.size()) {
+        lines.playhead = m_workerPlayheads[workerIdx]; // FontDaw (FD-221)
+    }
 
     // Phase 1: render jobs
     while (!m_isAborted && !m_hasEncodeError) {
@@ -470,6 +473,9 @@ bool ParallelSoundTrackWriter::renderTrack(size_t trackIdx, samples_t dataFrame,
     //! NOTE A track that idles until its first note isn't processed before its start frame (see write())
     const bool started = dataFrame >= m_trackStartFrames.at(trackIdx);
     if (started) {
+        if (trackIdx < m_trackPlayheads.size()) {
+            m_trackPlayheads[trackIdx]->setFrame(dataFrame); // FontDaw (FD-221)
+        }
         track.chain->process(trackBuffer.data(), chunk);
     }
 
@@ -516,9 +522,13 @@ void ParallelSoundTrackWriter::contributeToCombinedFiles(size_t trackIdx, sample
 //! the mix, like Mixer::processAuxChannels().
 void ParallelSoundTrackWriter::processAuxChannels(const std::vector<bool>& auxUsed, const AuxChannels& auxChannels,
                                                   std::vector<std::vector<float> >& auxBuffers, const std::vector<bool>& auxReceived,
-                                                  samples_t chunk, float* mixBuffer, WorkerLines& lines)
+                                                  samples_t dataFrame, samples_t chunk, float* mixBuffer, WorkerLines& lines)
 {
     const size_t chunkSize = chunk * m_outputSpec.audioChannelCount;
+
+    if (lines.playhead) {
+        lines.playhead->setFrame(dataFrame); // FontDaw (FD-221)
+    }
 
     for (size_t auxIdx = 0; auxIdx < auxUsed.size() && auxIdx < auxChannels.size(); ++auxIdx) {
         const TrackChainPtr& aux = auxChannels.at(auxIdx);
@@ -589,6 +599,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
         }
     }
     lines.clear(); //! FontDaw (FD-232): and its lines too
+    restartAuxPosition(auxUsed, auxChannels, lines);
 
     std::vector<float> trackBuffer(bufferSize, 0.f);
     std::vector<float> mixBuffer(bufferSize, 0.f);
@@ -660,7 +671,7 @@ bool ParallelSoundTrackWriter::runRenderJob(const RenderJob& job, const AuxChann
             lines.dry->process(mixBuffer.data(), chunk);
         }
 
-        processAuxChannels(auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data(), lines);
+        processAuxChannels(auxUsed, auxChannels, auxBuffers, auxReceived, dataFrame, chunk, mixBuffer.data(), lines);
 
         if (!encodeKept(*file, dataFrame, chunk, mixBuffer.data(), peak)) {
             return false;
@@ -705,6 +716,7 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
         }
     }
     lines.clear(); //! FontDaw (FD-232)
+    restartAuxPosition(file.auxUsed, auxChannels, lines);
 
     std::vector<float> mixBuffer(bufferSize, 0.f);
     std::vector<std::vector<float> > auxBuffers(file.auxUsed.size());
@@ -751,7 +763,7 @@ bool ParallelSoundTrackWriter::runCombinedFile(FileState& file, const AuxChannel
             lines.dry->process(mixBuffer.data(), chunk);
         }
 
-        processAuxChannels(file.auxUsed, auxChannels, auxBuffers, auxReceived, chunk, mixBuffer.data(), lines);
+        processAuxChannels(file.auxUsed, auxChannels, auxBuffers, auxReceived, dataFrame, chunk, mixBuffer.data(), lines);
 
         if (!encodeKept(file, dataFrame, chunk, mixBuffer.data(), peak)) {
             return false;
@@ -839,6 +851,41 @@ void ParallelSoundTrackWriter::setCompensation(const Compensation& compensation)
     } catch (const std::bad_alloc&) {
         LOGE() << "Not enough memory for the delay compensation of the export";
         m_hasEncodeError = true;
+    }
+}
+
+void ParallelSoundTrackWriter::setPlayer(PlayheadPositionPtr player)
+{
+    m_trackPlayheads.clear();
+    for (const Track& track : m_tracks) {
+        m_trackPlayheads.push_back(std::make_shared<ExportPlayhead>(player, m_outputSpec.sampleRate));
+        track.chain->setPlayheadPosition(m_trackPlayheads.back());
+    }
+
+    m_workerPlayheads.clear();
+    for (const AuxChannels& auxChannels : m_auxChannelsPerWorker) {
+        m_workerPlayheads.push_back(std::make_shared<ExportPlayhead>(player, m_outputSpec.sampleRate));
+        for (const TrackChainPtr& aux : auxChannels) {
+            if (aux) {
+                aux->setPlayheadPosition(m_workerPlayheads.back());
+            }
+        }
+    }
+}
+
+void ParallelSoundTrackWriter::restartAuxPosition(const std::vector<bool>& auxUsed, const AuxChannels& auxChannels, WorkerLines& lines)
+{
+    if (!lines.playhead) {
+        return;
+    }
+
+    lines.playhead->setFrame(0);
+    for (size_t auxIdx = 0; auxIdx < auxUsed.size() && auxIdx < auxChannels.size(); ++auxIdx) {
+        const TrackChainPtr& aux = auxChannels.at(auxIdx);
+        if (auxUsed.at(auxIdx) && aux && aux->control()) {
+            //! NOTE Given again, the fader forgets the last file's gain and does not glide from it
+            aux->control()->setPlayheadPosition(lines.playhead);
+        }
     }
 }
 

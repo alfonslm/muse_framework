@@ -22,6 +22,7 @@
 
 #include "reverbprocessor.h"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <complex>
@@ -61,10 +62,18 @@ public:
 
         num_channels = numChannels;
         num_samples = samples;
+        max_samples = samples;
         data.resize(num_channels);
         for (int ch = 0; ch < num_channels; ch++) {
             alloc(ch, num_samples);
         }
+    }
+
+    //! FontDaw (FD-355 reverb-gaps): how much of the prepared size a block uses; allocates nothing
+    void setUsedSamples(int32_t samples)
+    {
+        assert(samples <= max_samples);
+        num_samples = samples;
     }
 
     float** getPtrs()
@@ -113,6 +122,7 @@ public:
 private:
     int32_t num_channels{ 0 };
     int32_t num_samples{ 0 };
+    int32_t max_samples{ 0 };
     std::vector<float*> data;
 
     void alloc(int32_t channel, int32_t samples)
@@ -148,6 +158,12 @@ public:
         for (int i = 0; i < num_taps; ++i) {
             _rotations[i] = { std::cos(i * phase_delta), std::sin(i * phase_delta) };
         }
+    }
+
+    //! FontDaw (FD-355): back to the phase that setup() starts with
+    void reset()
+    {
+        _phase = 0.f;
     }
 
     float getNextMainValue()
@@ -356,8 +372,17 @@ void ReverbProcessor::resetState()
 
 void ReverbProcessor::process(float* buffer, samples_t sampleCount, samples_t)
 {
-    if (m_processor._blockSize != static_cast<int>(sampleCount)) {
-        setFormat(m_processor._audioChannelsCount, m_processor._sampleRate, sampleCount);
+    //! FontDaw (FD-355): nothing is allocated or reset here. All the memory is taken in setFormat(); a smaller
+    //! block uses a part of it, a larger one is processed in pieces of the prepared size, with the same result
+    const samples_t preparedBlock = static_cast<samples_t>(m_processor._blockSize);
+    if (preparedBlock == 0) {
+        return; // no output spec yet
+    }
+
+    while (sampleCount > preparedBlock) {
+        ReverbProcessor::process(buffer, preparedBlock);
+        buffer += preparedBlock * m_processor._audioChannelsCount;
+        sampleCount -= preparedBlock;
     }
 
     for (samples_t sampleIndex = 0; sampleIndex < sampleCount; ++sampleIndex) {
@@ -609,6 +634,14 @@ bool ReverbProcessor::setFormat(audioch_t audioChannelsCount, double sampleRate,
     d->late_gain_smooth.setSteps(smoothSteps);
     d->er_gain_smooth.setSteps(smoothSteps);
 
+    //! FontDaw (FD-355): every line has room for the longest delay of all qualities, the last one of the 24
+    const float lateRoomScale = getParameter(Params::LateRoomScale);
+    const float maxModOffset = float(getParameter(Params::ModDelayAmp) * lateRoomScale * 0.001 * sampleRate) * 2.f;
+    const float maxDelay = float(_delayTimesForN(max_num_delays)[max_num_delays - 1] * lateRoomScale * sampleRate / 44100.);
+    for (int i = 0; i < max_num_delays; ++i) {
+        d->modDelay[i].allocateForMaxDelaySamples(int(maxDelay + maxModOffset + 17.f)); // as in setBaseDelay()
+    }
+
     calculateModParams();
 
     // Refresh dependent params
@@ -645,6 +678,7 @@ void ReverbProcessor::reset()
         d->ivnd_in[i].reset();
         d->ivnd_out[i].reset();
         d->modDelay[i].reset();
+        d->modDelay[i].setModOffset(0.f); // FontDaw (FD-355)
     }
     for (int j = 0; j < (m_delays >> 2); ++j) {
         IirBiquadFilter::resetState(d->damping_state1_x4[j]);
@@ -658,6 +692,10 @@ void ReverbProcessor::reset()
     d->dry_gain_smooth.setToTarget();
     d->late_gain_smooth.setToTarget();
     d->er_gain_smooth.setToTarget();
+
+    //! FontDaw (FD-355): the modulation starts again too, so that what follows does not depend on what ran before
+    d->sinLfo.reset();
+    d->modCounter = 0;
 }
 
 template<int num_lines>
@@ -665,11 +703,11 @@ void ReverbProcessor::_processLines(float** signalPtr, int32_t numSamples)
 {
     static_assert(num_lines == 8 || num_lines == 12 || num_lines == 16 || num_lines == 24);
 
-    d->work_buffer.setSize(2, numSamples);
+    d->work_buffer.setUsedSamples(numSamples);
     auto** work_ptr = d->work_buffer.getPtrs();
-    d->er_buffer.setSize(2, numSamples);
+    d->er_buffer.setUsedSamples(numSamples);
     auto** er_ptr = d->er_buffer.getPtrs();
-    d->late_buffer.setSize(2, numSamples);
+    d->late_buffer.setUsedSamples(numSamples);
     auto** late_ptr = d->late_buffer.getPtrs();
 
     // handle mono by using the same buffer twice

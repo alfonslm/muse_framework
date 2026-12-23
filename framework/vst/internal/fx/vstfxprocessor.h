@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include <memory>
 
 #include "async/asyncable.h"
@@ -69,7 +71,7 @@ public:
     void restartForLatencyChange() override;
 
 private:
-    bool m_inited = false;
+    std::atomic_bool m_inited = false; // FontDaw (FD-303 open-stall): set last in the set-up, read first in process()
 
     IVstPluginInstancePtr m_pluginPtr = nullptr;
     std::unique_ptr<VstAudioClient> m_vstAudioClient = nullptr;

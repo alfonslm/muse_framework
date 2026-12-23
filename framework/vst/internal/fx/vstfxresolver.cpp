@@ -79,7 +79,7 @@ IFxProcessorPtr VstFxResolver::createTrackFx(const TrackId trackId, const AudioF
     // FontDaw: the ARA bind context goes along
     IVstPluginInstancePtr pluginPtr = instancesRegister()->makeAndRegisterFxPlugin(
         fxParams.resourceMeta.id, trackId, fxParams.chainOrder,
-        ara::makeAraBindContext(fxParams.resourceMeta.id, trackId, fxParams, m_creatingCopy));
+        ara::makeAraBindContext(fxParams.resourceMeta.id, trackId, fxParams, m_creatingCopy), fxParams.configuration);
 
     VstFxPtr fx = std::make_shared<VstFxProcessor>(pluginPtr, fxParams);
     fx->init(outputSpec);

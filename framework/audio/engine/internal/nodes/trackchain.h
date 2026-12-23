@@ -59,6 +59,9 @@ public:
     void setSignal(SignalNodePtr signalNode);
     SignalNodePtr signal() const;
 
+    //! FontDaw (FD-221): gives it to the source, the effects and the fader
+    void setPlayheadPosition(const PlayheadPositionPtr& playheadPosition);
+
     void rebuild() override;
 
 protected:

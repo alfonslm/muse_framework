@@ -29,19 +29,26 @@
 
 #include "../ivstinstancesregister.h"
 #include "async/asyncable.h"
+#include "modularity/ioc.h"
+
+#include "../ivstconfiguration.h" // FontDaw (FD-303)
 
 namespace muse::vst {
 class VstPluginInstance;
 class VstInstancesRegister : public IVstInstancesRegister, public async::Asyncable
 {
+    muse::GlobalInject<IVstConfiguration> configuration; // FontDaw (FD-303)
+
 public:
     // make
     IVstPluginInstancePtr makeAndRegisterInstrPlugin(const muse::audio::AudioResourceId& resourceId,
-                                                     const muse::audio::TrackId trackId) override;
+                                                     const muse::audio::TrackId trackId,
+                                                     const muse::audio::AudioUnitConfig& storedConfig) override;
 
     IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId, const muse::audio::TrackId trackId,
                                                   const muse::audio::AudioFxChainOrder chainOrder,
-                                                  const std::optional<ara::AraBindContext>& araContext) override; // FontDaw: ARA
+                                                  const std::optional<ara::AraBindContext>& araContext, // FontDaw: ARA
+                                                  const muse::audio::AudioUnitConfig& storedConfig) override;
 
     IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                         const muse::audio::AudioFxChainOrder chainOrder) override;

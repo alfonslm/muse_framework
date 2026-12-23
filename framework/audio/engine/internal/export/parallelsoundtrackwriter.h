@@ -38,6 +38,7 @@
 #include "../dsp/compensationdelay.h"
 
 #include "abstractaudioencoder.h"
+#include "exportplayhead.h"
 
 namespace muse::io {
 class IODevice;
@@ -126,6 +127,10 @@ public:
     //! NOTE On the engine thread, before write(): allocates the lines and the longer buffers
     void setCompensation(const Compensation& compensation);
 
+    //! FontDaw (FD-221): gives every track, and every worker's aux copies, a position of its own, which moves
+    //! with what is rendered. On the engine thread, before write(). The caller gives the tracks the player's back
+    void setPlayer(engine::PlayheadPositionPtr player);
+
 private:
     struct Accumulator {
         std::mutex mutex;
@@ -155,6 +160,7 @@ private:
     struct WorkerLines {
         std::vector<std::unique_ptr<dsp::CompensationDelay> > aux; // per aux channel, null = no delay
         std::unique_ptr<dsp::CompensationDelay> dry;
+        ExportPlayheadPtr playhead; //!< FontDaw (FD-221): of the worker's aux copies
         void clear();
     };
 
@@ -172,7 +178,10 @@ private:
     void contributeToCombinedFiles(size_t trackIdx, samples_t dataFrame, samples_t chunk, const float* trackBuffer);
     //! NOTE Runs the aux sends through the aux channels and adds them to the mix, like Mixer::processAuxChannels()
     void processAuxChannels(const std::vector<bool>& auxUsed, const AuxChannels& auxChannels, std::vector<std::vector<float> >& auxBuffers,
-                            const std::vector<bool>& auxReceived, samples_t chunk, float* mixBuffer, WorkerLines& lines);
+                            const std::vector<bool>& auxReceived, samples_t dataFrame, samples_t chunk, float* mixBuffer,
+                            WorkerLines& lines);
+    //! FontDaw (FD-221): a new file starts at 0 again, and the faders at their value there
+    void restartAuxPosition(const std::vector<bool>& auxUsed, const AuxChannels& auxChannels, WorkerLines& lines);
     //! NOTE Encodes the leading/trailing silence of a file
     bool encodeSilence(FileState& file, samples_t frames, std::vector<float>& silenceBuffer);
 
@@ -209,5 +218,9 @@ private:
     samples_t m_renderSamples = 0; // m_dataSamples + the trim
     std::vector<std::unique_ptr<dsp::CompensationDelay> > m_trackLines; // per track, null = no delay
     std::vector<WorkerLines> m_workerLines;                              // per worker
+
+    //! FontDaw (FD-221)
+    std::vector<ExportPlayheadPtr> m_trackPlayheads;  // per track
+    std::vector<ExportPlayheadPtr> m_workerPlayheads; // per worker
 };
 }
