@@ -21,6 +21,8 @@
  */
 #pragma once
 
+#include <atomic>
+
 #include <memory>
 
 #include "audio/engine/internal/synthesizers/abstractsynthesizer.h"
@@ -85,7 +87,10 @@ private:
 
     muse::audio::TrackId m_trackId = muse::audio::INVALID_TRACK_ID;
 
-    bool m_inited = false;
+    //! FontDaw (FD-303 open-stall): set last in the set-up on the engine thread and read first in process() on the audio thread:
+    //! until then the audio thread touches neither the plugin nor the sequencer
+    std::atomic_bool m_inited = false;
+    bool m_positionFromPlayhead = false; //!< for the first block after the set-up; written before m_inited
     bool m_useDynamicEvents = false;
 
     audio::TimePosition m_currentPosition;

@@ -79,6 +79,14 @@ public:
 
     void load();
 
+    //! FontDaw (FD-303 open-stall): called before load(), by VstInstancesRegister: load() restores this state itself, before
+    //! loadingCompleted()
+    void setInitialConfig(const muse::audio::AudioUnitConfig& config);
+    bool hasInitialConfig() const override;
+
+    bool hasFailed() const override;
+    async::Notification loadingFailed() const override;
+
     //! FontDaw: main thread only. Sets the two hooks between the instance and the ARA layer
     //! (vst/ara/arabindhook.h); empty functions clear them. With none set, every instance loads
     //! synchronously as before.
@@ -135,6 +143,13 @@ private:
     static std::vector<Resources>& deferredResources();
     static std::mutex& deferredResourcesMutex();
 
+    //! FontDaw (FD-303 open-stall): load() in steps, each on the main thread: the module, the creation of the plugin, and
+    //! continueLoad(). The first two return false when the plugin cannot be loaded
+    bool loadModule();
+    bool createPlugin();
+    bool askAraBind(); // whether a bind was asked for: it calls continueLoad()
+    void setFailed();
+
     //! FontDaw: the rest of load(), from the process context requirements on. Runs at once, or from the bind's
     //! `done` on main; `bound` is std::nullopt when no bind was asked for.
     void continueLoad(std::optional<bool> bound);
@@ -143,6 +158,7 @@ private:
     void rescanParams();
     std::optional<muse::audio::AudioUnitConfig> readState(); // FontDaw (FD-344): split out of rescanParams()
     void setPluginConfig(const muse::audio::AudioUnitConfig& config);
+    void writeConfig(const muse::audio::AudioUnitConfig& config); // FontDaw (FD-303): split out of setPluginConfig()
 
     VstPluginInstanceId m_id = 0;
     muse::audio::AudioResourceId m_resourceId;
@@ -158,6 +174,11 @@ private:
 
     std::atomic_bool m_isLoaded = false;
     async::Notification m_loadingCompleted;
+
+    //! FontDaw (FD-303)
+    std::optional<muse::audio::AudioUnitConfig> m_initialConfig; // set before load(), then only read
+    std::atomic_bool m_hasFailed = false;
+    async::Notification m_loadingFailed;
 
     //! FontDaw (FD-344 vst-state-gap): main thread only. No state is reported before setPluginConfig() has run
     //! once, which every owner of an instance asks for when it has loaded (with an empty config when nothing is stored)

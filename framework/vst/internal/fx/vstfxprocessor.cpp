@@ -48,7 +48,9 @@ void VstFxProcessor::init(const audio::OutputSpec& spec)
     m_vstAudioClient->init(PluginType::Fx, m_pluginPtr);
 
     auto onPluginLoaded = [this]() {
-        m_pluginPtr->updatePluginConfig(m_params.configuration);
+        if (!m_pluginPtr->hasInitialConfig()) { // FontDaw (FD-303)
+            m_pluginPtr->updatePluginConfig(m_params.configuration);
+        }
         m_vstAudioClient->setOutputSpec(m_outputSpec);
         m_inited = true;
     };

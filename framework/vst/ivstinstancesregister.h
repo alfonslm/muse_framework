@@ -37,13 +37,17 @@ public:
     virtual ~IVstInstancesRegister() = default;
 
     // make
+    //! FontDaw (FD-303 open-stall): storedConfig is given to the instance before its load, when the option is on
+    //! (IVstConfiguration::loadPluginsOneByOne)
     virtual IVstPluginInstancePtr makeAndRegisterInstrPlugin(const muse::audio::AudioResourceId& resourceId,
-                                                             const muse::audio::TrackId trackId) = 0;
+                                                             const muse::audio::TrackId trackId,
+                                                             const muse::audio::AudioUnitConfig& storedConfig) = 0; // FontDaw (FD-303)
 
     virtual IVstPluginInstancePtr makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                           const muse::audio::TrackId trackId,
                                                           const muse::audio::AudioFxChainOrder chainOrder,
-                                                          const std::optional<ara::AraBindContext>& araContext) = 0; // FontDaw: ARA
+                                                          const std::optional<ara::AraBindContext>& araContext, // FontDaw: ARA
+                                                          const muse::audio::AudioUnitConfig& storedConfig) = 0; // FontDaw (FD-303)
 
     virtual IVstPluginInstancePtr makeAndRegisterMasterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                 const muse::audio::AudioFxChainOrder chainOrder) = 0;
