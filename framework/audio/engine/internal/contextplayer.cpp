@@ -367,6 +367,7 @@ void ContextPlayer::freeRetiredMaps()
 
     //! A block that read the old pointer started at the latest during the block that was running at the swap;
     //! once two more block ends have been counted, it has finished
+    //! The workers of an export read the map too (FD-221). No blocks are counted during an export, so nothing is freed
     const uint64_t processed = m_processedBlocks.load(std::memory_order_acquire);
     muse::remove_if(m_retiredMaps, [processed](const RetiredMap& retired) {
         return processed >= retired.retiredAtBlock + 2;

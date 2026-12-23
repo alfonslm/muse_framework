@@ -1596,6 +1596,10 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetL
     Ret ret;
     Operation func = [this, writer, &ret, &format, trackIndexById]() {
         setMode(ProcessMode::PlayingOffline);
+
+        //! FontDaw (FD-221): before the spec, as in doSaveSoundTrack: a fader works out its gain when the spec changes
+        writer->setPlayer(m_player);
+
         //! NOTE The writer processes the tracks itself (not through the mixer),
         //! the mixer only passes the export output spec on to them
         m_mixer->setOutputSpec(format.outputSpec);
@@ -1611,7 +1615,6 @@ RetVal<SoundTrackResult> AudioContext::doSaveSoundTracks(const SoundTrackTargetL
             }
         }
         writer->setCompensation(makeExportCompensation(trackIndexById, format.outputSpec));
-        writer->setPlayer(m_player); // FontDaw (FD-221)
 
         ret = writer->write();
 

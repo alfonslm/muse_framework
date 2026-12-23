@@ -34,6 +34,7 @@
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>
 
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -52,6 +53,7 @@
 #include "audio/engine/internal/iaudiofactory.h"
 #include "audio/engine/internal/iexecoperation.h"
 #include "audio/engine/internal/codecs/audiodecoder.h"
+#include "audio/engine/internal/nodes/eventaudionode.h"
 #include "audio/engine/internal/nodes/fxchain.h"
 
 #include "mocks/rpcchannelmock.h"
@@ -137,6 +139,21 @@ struct SeenPosition {
 std::mutex s_seenPositionsMutex;
 std::vector<SeenPosition> s_seenPositions;
 samples_t s_positionFxLatency = 0; // reported, not done: the test looks at positions only
+std::chrono::microseconds s_positionFxTime { 0 }; // how long it takes for a block
+
+void addSeenPosition(const void* instance, const PlayheadPositionPtr& playhead, samples_t blockPosition)
+{
+    SeenPosition seen;
+    seen.instance = instance;
+    seen.thread = std::this_thread::get_id();
+    seen.playheadSecs = playhead ? playhead->currentPosition().time().raw() : -1.0;
+    seen.blockPosition = blockPosition;
+    if (playhead) {
+        seen.music = playhead->musicalPosition(playhead->currentPosition()); // as VstFxProcessor asks
+    }
+    std::lock_guard lock(s_seenPositionsMutex);
+    s_seenPositions.push_back(seen);
+}
 
 //! FontDaw (FD-221): writes down where it is told to be; it does nothing to the audio
 class PositionFx : public IFxProcessor
@@ -159,16 +176,8 @@ public:
 
     void process(float*, samples_t, samples_t playbackPosition) override
     {
-        SeenPosition seen;
-        seen.instance = this;
-        seen.thread = std::this_thread::get_id();
-        seen.playheadSecs = m_playhead ? m_playhead->currentPosition().time().raw() : -1.0;
-        seen.blockPosition = playbackPosition;
-        if (m_playhead) {
-            seen.music = m_playhead->musicalPosition(m_playhead->currentPosition()); // as VstFxProcessor asks
-        }
-        std::lock_guard lock(s_seenPositionsMutex);
-        s_seenPositions.push_back(seen);
+        addSeenPosition(this, m_playhead, playbackPosition);
+        std::this_thread::sleep_for(s_positionFxTime);
     }
 
 private:
@@ -177,7 +186,53 @@ private:
     PlayheadPositionPtr m_playhead;
 };
 
-//! Only what AudioContext needs for clip tracks and effects; the master's effect is HalfGainFx
+//! FontDaw (FD-221): an instrument that sounds at SOURCE_LEVEL all the time and writes down where it is told to be
+class PositionSynth : public synth::ISynthesizer
+{
+public:
+    explicit PositionSynth(const AudioInputParams& params)
+        : m_params(params) {}
+
+    std::string name() const override { return "PositionSynth"; }
+    AudioSourceType type() const override { return AudioSourceType::Vsti; }
+    bool isValid() const override { return true; }
+    void setMode(const ProcessMode mode) override { m_mode = mode; }
+    ProcessMode mode() const override { return m_mode; }
+    void setOutputSpec(const OutputSpec&) override {}
+    void setup(const mpe::PlaybackData& playbackData) override { m_playbackData = playbackData; }
+    const mpe::PlaybackData& playbackData() const override { return m_playbackData; }
+    const AudioInputParams& params() const override { return m_params; }
+    async::Channel<AudioInputParams> paramsChanged() const override { return m_paramsChanged; }
+    TimePosition playbackPosition() const override { return m_position; }
+    void setPlaybackPosition(const TimePosition& position) override { m_position = position; }
+    void setPlayheadPosition(PlayheadPositionPtr playhead) override { m_playhead = playhead; }
+    void prepareToPlay() override {}
+    bool readyToPlay() const override { return true; }
+    async::Notification readyToPlayChanged() const override { return m_readyToPlayChanged; }
+    void flushSound() override {}
+    bool hasPendingChunks() const override { return false; }
+    void processInput() override {}
+    InputProcessingProgress inputProcessingProgress() const override { return {}; }
+    void clearCache() override {}
+
+    samples_t process(float* buffer, samples_t samplesPerChannel) override
+    {
+        addSeenPosition(this, m_playhead, 0);
+        std::fill(buffer, buffer + samplesPerChannel * 2, SOURCE_LEVEL);
+        return samplesPerChannel;
+    }
+
+private:
+    AudioInputParams m_params;
+    async::Channel<AudioInputParams> m_paramsChanged;
+    async::Notification m_readyToPlayChanged;
+    mpe::PlaybackData m_playbackData;
+    ProcessMode m_mode = ProcessMode::Undefined;
+    TimePosition m_position;
+    PlayheadPositionPtr m_playhead;
+};
+
+//! Only what AudioContext needs for clip tracks, one instrument and effects; the master's effect is HalfGainFx
 class FakeAudioFactory : public IAudioFactory
 {
 public:
@@ -185,9 +240,9 @@ public:
     SoundPresetList availableSoundPresets(const AudioResourceMeta&) const override { return {}; }
     AudioResourceMetaList availableOutputResources() const override { return {}; }
 
-    RetVal<synth::ISynthesizerPtr> makeSynth(const TrackId, const AudioInputParams&, const PlaybackSetupData&) const override
+    RetVal<synth::ISynthesizerPtr> makeSynth(const TrackId, const AudioInputParams& params, const PlaybackSetupData&) const override
     {
-        return RetVal<synth::ISynthesizerPtr>::make_ret(Ret::Code::NotSupported);
+        return RetVal<synth::ISynthesizerPtr>::make_ok(std::make_shared<PositionSynth>(params));
     }
 
     RetVal<synth::ISynthesizerPtr> makeDefaultSynth(const TrackId) const override
@@ -197,10 +252,13 @@ public:
 
     void clearSynthSources() override {}
 
-    RetVal<AudioSourceNodePtr> makeEventSource(const TrackId, const mpe::PlaybackData&, const AudioInputParams&,
-                                               const std::function<void()>) const override
+    RetVal<AudioSourceNodePtr> makeEventSource(const TrackId trackId, const mpe::PlaybackData& data, const AudioInputParams& params,
+                                               const std::function<void()> onOffStreamReceived) const override
     {
-        return RetVal<AudioSourceNodePtr>::make_ret(Ret::Code::NotSupported);
+        auto source = std::make_shared<EventAudioNode>(trackId, data, onOffStreamReceived);
+        source->setOutputSpec(OutputSpec { SAMPLE_RATE, 512, 2 });
+        source->applyInputParams(params);
+        return RetVal<AudioSourceNodePtr>::make_ok(source);
     }
 
     FxChainPtr makeMasterFxChain(const AudioFxChain& fxChain) const override
@@ -639,11 +697,13 @@ protected:
         m_context->setDuration(LENGTH);
         s_seenPositions.clear();
         s_positionFxLatency = 0;
+        s_positionFxTime = {};
     }
 
     void TearDown() override
     {
         s_positionFxLatency = 0;
+        s_positionFxTime = {};
         Audio_ExportMasterChainTests::TearDown();
     }
 
@@ -655,6 +715,26 @@ protected:
         io::Buffer wavDevice(wav.data(), wav.size());
         EXPECT_TRUE(wavDevice.open(io::IODevice::ReadOnly));
         auto added = m_context->addTrack("clip", &wavDevice, TrackParams {});
+        EXPECT_TRUE(added.ret) << added.ret.toString();
+        return added.val1;
+    }
+
+    //! A track with PositionSynth and one note; the synth sounds from the first block on that it is asked for
+    TrackId addInstrument(double noteSecs)
+    {
+        const mpe::timestamp_t start = static_cast<mpe::timestamp_t>(std::llround(noteSecs * 1e6));
+        mpe::ArrangementContext arrangement;
+        arrangement.nominalTimestamp = arrangement.actualTimestamp = start;
+        arrangement.nominalDuration = arrangement.actualDuration = 100000;
+
+        mpe::PlaybackData data;
+        data.setupData = mpe::PlaybackSetupData(mpe::SoundId::Piano, mpe::SoundCategory::Keyboards);
+        data.originEvents[start].emplace_back(mpe::NoteEvent(std::move(arrangement), mpe::PitchContext(), mpe::ExpressionContext()));
+
+        TrackParams params;
+        params.source.resourceMeta.id = "PositionSynth";
+        params.source.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
+        auto added = m_context->addTrack("instrument", data, params);
         EXPECT_TRUE(added.ret) << added.ret.toString();
         return added.val1;
     }
@@ -1005,6 +1085,127 @@ TEST_F(Audio_ExportAutomationTests, LivePlaybackAfterAnAbortedExport)
     s_seenPositions.clear();
     expectFadeOut(playLive());
     expectMovingPosition();
+}
+
+//! The same for several files, with workers that are in the middle of a block when the abort comes
+TEST_F(Audio_ExportAutomationTests, LivePlaybackAfterAnAbortedMultiFileExport)
+{
+    fadeOut(m_trackId);
+    addPositionFx(m_trackId);
+
+    m_context->setDuration(LENGTH * 60);
+    s_positionFxTime = std::chrono::milliseconds(1); // the whole export would take more than 5 s
+    m_context->saveSoundTrackProgressChanged().onReceive(nullptr, [this](int64_t current, int64_t, SaveSoundTrackStage stage) {
+        if (stage == SaveSoundTrackStage::WritingSoundTrack && current >= 1) {
+            m_context->abortSavingAllSoundTracks();
+        }
+    });
+
+    io::Buffer file;
+    ASSERT_TRUE(file.open(io::IODevice::ReadWrite));
+    SoundTrackTarget target;
+    target.trackIds = { m_trackId };
+    target.dstDevice = &file;
+    Ret ret;
+    m_context->saveSoundTracks({ target }, floatWav(), SoundTracksExportOptions {})
+    .onResolve(nullptr, [&ret](const RetVal<SoundTrackResult>& r) { ret = r.ret; });
+    async::processMessages();
+    EXPECT_EQ(ret.code(), static_cast<int>(Ret::Code::Cancel));
+    ASSERT_GT(s_seenPositions.size(), 10u);
+    EXPECT_LT(s_seenPositions.size(), 5000u) << "the export was not aborted";
+    expectMovingPosition();
+
+    m_context->setDuration(LENGTH);
+    s_positionFxTime = {};
+    s_seenPositions.clear();
+    expectFadeOut(playLive());
+    expectMovingPosition();
+}
+
+//! An instrument (EventAudioNode and its synth) is given the export's position, and the player's afterwards
+TEST_F(Audio_ExportAutomationTests, InstrumentsAreToldThePosition)
+{
+    m_context->removeTrack(m_trackId);
+    m_trackId = addInstrument(0.0);
+    fadeOut(m_trackId);
+
+    for (bool multi : { false, true }) {
+        s_seenPositions.clear();
+        expectFadeOut(exportFile(multi));
+        EXPECT_EQ(s_seenPositions.size(), 94u);
+        expectMovingPosition();
+
+        s_seenPositions.clear();
+        expectFadeOut(playLive());
+        EXPECT_EQ(s_seenPositions.size(), 94u);
+        expectMovingPosition();
+        async::processMessages();
+    }
+}
+
+//! A track that idles until its first note starts at its place, not at 0, and its fader at its value there
+TEST_F(Audio_ExportAutomationTests, MultiFile_LateTrackStartsAtItsPlace)
+{
+    m_context->removeTrack(m_trackId);
+    m_trackId = addInstrument(0.5);
+    fadeOut(m_trackId);
+
+    const Stereo file = exportFile(true);
+
+    // 0.1 s before the note, down to the block: 19200 / 512 = 37.5
+    constexpr size_t FIRST = 37;
+    ASSERT_EQ(s_seenPositions.size(), 94u - FIRST);
+    for (size_t i = 0; i < s_seenPositions.size(); ++i) {
+        ASSERT_NEAR(s_seenPositions[i].playheadSecs, static_cast<double>((FIRST + i) * 512) / SAMPLE_RATE, 1e-4) << "block " << i;
+    }
+
+    const double start = static_cast<double>(FIRST * 512) / SAMPLE_RATE;
+    EXPECT_EQ(file.samples.at(FIRST * 512 * 2 - 1), 0.f);
+    EXPECT_NEAR(file.db(start, 0), -DB_PER_SEC * start, 0.1f) << "the fader glides at the start";
+    for (double t : { 0.5, 0.7, 0.9 }) {
+        EXPECT_NEAR(file.db(t, 0), -DB_PER_SEC * t, DB_PER_SEC * LAG + 0.5f) << "at " << t << " s";
+    }
+}
+
+//! An aux has a chain of its own in the mixer: the single-file export renders through that one
+TEST_F(Audio_ExportAutomationTests, SingleFile_AuxFollowsItsAutomation)
+{
+    TrackParams params;
+    params.fxChain = positionFxChain();
+    auto aux = m_context->addAuxTrack("aux", params);
+    ASSERT_TRUE(aux.ret) << aux.ret.toString();
+    fadeOut(aux.val1);
+
+    AuxSendParams send;
+    send.active = true;
+    send.signalAmount = 1.f;
+    m_context->setAuxSendsParams(m_trackId, { send });
+
+    Stereo file = exportFile(false);
+    expectMovingPosition();
+    for (float& sample : file.samples) {
+        sample -= SOURCE_LEVEL; // the dry track is not faded
+    }
+    for (double t : { 0.1, 0.3, 0.5 }) { // below that the subtraction is too coarse
+        EXPECT_NEAR(file.db(t, 0), -DB_PER_SEC * t, DB_PER_SEC * LAG + 0.5f) << "at " << t << " s";
+    }
+}
+
+//! A fader moved right before the export is there from the first sample on; live it would glide. The gain is worked
+//! out anew when the export's spec differs from the driver's, here in the block size as with the app's default
+TEST_F(Audio_ExportAutomationTests, FaderMovedBeforeTheExportDoesNotGlide)
+{
+    m_context->setOutputSpec(OutputSpec { SAMPLE_RATE, 1024, 2 });
+
+    for (bool multi : { false, true }) {
+        setVolume(m_trackId, 0.f);
+        playLive(); // the fader has arrived
+        async::processMessages();
+
+        setVolume(m_trackId, -12.f);
+        const Stereo file = exportFile(multi);
+        EXPECT_NEAR(file.samples.at(0), SOURCE_LEVEL * dbToGain(-12.f), 1e-5f) << (multi ? "several files" : "one file");
+    }
 }
 
 //! Without automation an export is what it was: the fader's value from the first sample to the last
