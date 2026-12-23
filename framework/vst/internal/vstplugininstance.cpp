@@ -517,10 +517,25 @@ void VstPluginInstance::rescanParams()
         return;
     }
 
-    if (const std::optional<muse::audio::AudioUnitConfig> state = readState()) {
-        m_stateAfterRefusal.reset();
-        m_pluginSettingsChanges.send(*state);
+    const std::optional<muse::audio::AudioUnitConfig> state = readState();
+    if (!state) {
+        return;
     }
+
+    //! FontDaw (FD-344): the plugin refused its stored state. As long as it holds what it held then, nothing was changed in it, and
+    //! the stored state stays in the project, whoever asks: the plugin or a closing editor
+    if (m_isStateRefused) {
+        if (!m_stateAfterRefusal) {
+            m_stateAfterRefusal = state; // it could not be read at the refusal
+        }
+        if (state == m_stateAfterRefusal) {
+            return;
+        }
+        m_isStateRefused = false;
+        m_stateAfterRefusal.reset();
+    }
+
+    m_pluginSettingsChanges.send(*state);
 }
 
 // FontDaw (FD-344): the plugin's component and controller state, or nothing when it could not be read
@@ -548,7 +563,13 @@ std::optional<muse::audio::AudioUnitConfig> VstPluginInstance::readState()
     m_componentStateBuffer.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
     m_componentStateBuffer.setSize(0);
 
-    Steinberg::tresult res = component->getState(&m_componentStateBuffer);
+    //! FontDaw (FD-344): also asked of a plugin that has just thrown in setState()
+    Steinberg::tresult res = Steinberg::kResultFalse;
+    try {
+        res = component->getState(&m_componentStateBuffer);
+    } catch (...) {
+        LOGW() << "The plugin threw while its component state was read: " << m_resourceId;
+    }
     if (res != Steinberg::kResultOk && res != Steinberg::kNotImplemented) {
         LOGW() << "Component state scan failed: " << m_resourceId;
         return std::nullopt;
@@ -557,7 +578,12 @@ std::optional<muse::audio::AudioUnitConfig> VstPluginInstance::readState()
     m_controllerStateBuffer.seek(0, Steinberg::IBStream::kIBSeekSet, nullptr);
     m_controllerStateBuffer.setSize(0);
 
-    res = controller->getState(&m_controllerStateBuffer);
+    res = Steinberg::kResultFalse;
+    try {
+        res = controller->getState(&m_controllerStateBuffer);
+    } catch (...) {
+        LOGW() << "The plugin threw while its controller state was read: " << m_resourceId;
+    }
     if (res != Steinberg::kResultOk && res != Steinberg::kNotImplemented) {
         LOGW() << "Controller state scan failed: " << m_resourceId;
         return std::nullopt;
@@ -604,6 +630,7 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
         //! FontDaw (FD-344): nothing is stored, so nothing can be lost: a change reported while loading goes out now
         m_isConfigApplied = true;
         if (m_reportPending) {
+            m_reportPending = false;
             rescanParams();
         }
         return;
@@ -661,6 +688,9 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
     //! FontDaw (FD-344): last, because a plugin may run an event loop while it restores (a dialog about missing files)
     m_isConfigApplied = true;
 
+    m_reportPending = false; // the stored state is the right one, or it was refused (below)
+
+    m_isStateRefused = refused;
     m_stateAfterRefusal.reset();
     if (refused) {
         LOGW() << "The plugin refused its stored state, which stays in the project until the plugin is changed: " << m_resourceId;
@@ -730,12 +760,6 @@ void VstPluginInstance::updatePluginConfig(const audio::AudioUnitConfig& config)
 void VstPluginInstance::refreshConfig()
 {
     ONLY_MAIN_THREAD(threadSecurer);
-
-    //! FontDaw (FD-344): an editor closes on a plugin that refused its stored state: nothing was changed in it, so there is
-    //! nothing to take over
-    if (m_isLoaded && m_pluginProvider && m_stateAfterRefusal && readState() == m_stateAfterRefusal) {
-        return;
-    }
 
     rescanParams();
 }
