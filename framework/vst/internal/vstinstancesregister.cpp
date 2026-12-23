@@ -32,9 +32,15 @@ using namespace muse::vst;
 using namespace muse::audio;
 
 IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterInstrPlugin(const AudioResourceId& resourceId,
-                                                                       const muse::audio::TrackId trackId)
+                                                                       const muse::audio::TrackId trackId,
+                                                                       const AudioUnitConfig& storedConfig)
 {
     std::shared_ptr<VstPluginInstance> instance = std::make_shared<VstPluginInstance>(resourceId);
+
+    //! FontDaw (FD-303 open-stall)
+    if (configuration() && configuration()->loadPluginsOneByOne()) {
+        instance->setInitialConfig(storedConfig);
+    }
 
     registerInstrPlugin(trackId, instance);
     trackInstance(instance);
@@ -47,13 +53,19 @@ IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterInstrPlugin(const Aud
 IVstPluginInstancePtr VstInstancesRegister::makeAndRegisterFxPlugin(const muse::audio::AudioResourceId& resourceId,
                                                                     const muse::audio::TrackId trackId,
                                                                     const muse::audio::AudioFxChainOrder chainOrder,
-                                                                    const std::optional<ara::AraBindContext>& araContext)
+                                                                    const std::optional<ara::AraBindContext>& araContext,
+                                                                    const AudioUnitConfig& storedConfig)
 {
     std::shared_ptr<VstPluginInstance> instance = std::make_shared<VstPluginInstance>(resourceId);
 
     //! FontDaw: only track effects get a context; master effects and instruments are never bound (S3)
     if (araContext) {
         instance->setAraBindContext(*araContext);
+    }
+
+    //! FontDaw (FD-303)
+    if (configuration() && configuration()->loadPluginsOneByOne()) {
+        instance->setInitialConfig(storedConfig);
     }
 
     registerFxPlugin(trackId, chainOrder, instance);

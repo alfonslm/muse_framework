@@ -314,6 +314,29 @@ VstPluginInstanceId VstPluginInstance::id() const
     return m_id;
 }
 
+//! FontDaw (FD-303 open-stall): one line per step, so that a run shows which step of which plugin takes long
+namespace {
+class StepTrace
+{
+public:
+    StepTrace(const muse::audio::AudioResourceId& resourceId, const char* step)
+        : m_resourceId(resourceId), m_step(step) {}
+
+    ~StepTrace()
+    {
+        if (trace::isEnabled()) {
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - m_start).count();
+            trace::log("%s: load step %s done in %.1f ms", m_resourceId.c_str(), m_step, ms);
+        }
+    }
+
+private:
+    const muse::audio::AudioResourceId& m_resourceId;
+    const char* m_step = nullptr;
+    std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
+};
+}
+
 /**
  * @brief VstPluginInstance::load
  * @note Some Vst plugins might not support loading in the background threads.
@@ -342,59 +365,115 @@ void VstPluginInstance::load()
 
         m_componentHandlerPtr->setTraceName(m_resourceId);
 
-        m_module = modulesRepo()->pluginModule(m_resourceId);
-        if (!m_module) {
-            modulesRepo()->addPluginModule(m_resourceId);
-            m_module = modulesRepo()->pluginModule(m_resourceId);
-        }
-
-        if (!m_module) {
-            LOGE() << "Unable to find vst plugin module, resourceId: " << m_resourceId;
+        if (!loadModule() || !createPlugin()) {
+            setFailed();
             return;
         }
 
-        const auto& factory = m_module->getFactory();
-
-        for (const ClassInfo& classInfo : factory.classInfos()) {
-            if (classInfo.category() != kVstAudioEffectClass) {
-                continue;
-            }
-
-            m_pluginProvider = std::make_unique<VstPluginProvider>(factory, classInfo);
-            break;
+        if (!askAraBind()) {
+            continueLoad(std::nullopt);
         }
-
-        if (!m_pluginProvider) {
-            LOGE() << "Unable to load vst plugin provider";
-            return;
-        }
-
-        if (!m_pluginProvider->init()) {
-            LOGE() << "Unable to initialize vst plugin provider";
-            return;
-        }
-
-        //! FontDaw: ARA mode: bind the component to its document before anything else touches it (A3). Only a
-        //! track effect with araMode that is not an export copy asks; every other instance loads
-        //! synchronously, as before. The hook may answer at once or later, on main.
-        const ara::AraBindHook bindHook = araHooks().bind;
-        if (bindHook && m_araContext && m_araContext->araMode && !m_araContext->isCopy) {
-            //! NOTE: never `this` (N1): the instance can be destroyed on the engine thread while the bind waits
-            std::weak_ptr<VstPluginInstance> weak = weak_from_this();
-            if (!weak.expired()) {
-                bindHook(*m_araContext, m_pluginProvider->component(), [weak](bool bound) {
-                    if (std::shared_ptr<VstPluginInstance> self = weak.lock()) {
-                        self->continueLoad(bound);
-                    }
-                });
-                return;
-            }
-
-            LOGW() << "The plugin instance is not owned by a shared_ptr, loading it without ARA: " << m_resourceId;
-        }
-
-        continueLoad(std::nullopt);
     }, threadSecurer()->mainThreadId());
+}
+
+bool VstPluginInstance::loadModule()
+{
+    StepTrace stepTrace(m_resourceId, "module");
+
+    m_module = modulesRepo()->pluginModule(m_resourceId);
+    if (!m_module) {
+        modulesRepo()->addPluginModule(m_resourceId);
+        m_module = modulesRepo()->pluginModule(m_resourceId);
+    }
+
+    if (!m_module) {
+        LOGE() << "Unable to find vst plugin module, resourceId: " << m_resourceId;
+        return false;
+    }
+
+    return true;
+}
+
+bool VstPluginInstance::createPlugin()
+{
+    StepTrace stepTrace(m_resourceId, "create");
+
+    const auto& factory = m_module->getFactory();
+
+    for (const ClassInfo& classInfo : factory.classInfos()) {
+        if (classInfo.category() != kVstAudioEffectClass) {
+            continue;
+        }
+
+        m_pluginProvider = std::make_unique<VstPluginProvider>(factory, classInfo);
+        break;
+    }
+
+    if (!m_pluginProvider) {
+        LOGE() << "Unable to load vst plugin provider";
+        return false;
+    }
+
+    if (!m_pluginProvider->init()) {
+        LOGE() << "Unable to initialize vst plugin provider";
+        return false;
+    }
+
+    return true;
+}
+
+//! FontDaw: ARA mode: bind the component to its document before anything else touches it (A3). Only a
+//! track effect with araMode that is not an export copy asks; every other instance loads
+//! synchronously, as before. The hook may answer at once or later, on main.
+bool VstPluginInstance::askAraBind()
+{
+    const ara::AraBindHook bindHook = araHooks().bind;
+    if (!bindHook || !m_araContext || !m_araContext->araMode || m_araContext->isCopy) {
+        return false;
+    }
+
+    //! NOTE: never `this` (N1): the instance can be destroyed on the engine thread while the bind waits
+    std::weak_ptr<VstPluginInstance> weak = weak_from_this();
+    if (weak.expired()) {
+        LOGW() << "The plugin instance is not owned by a shared_ptr, loading it without ARA: " << m_resourceId;
+        return false;
+    }
+
+    bindHook(*m_araContext, m_pluginProvider->component(), [weak](bool bound) {
+        if (std::shared_ptr<VstPluginInstance> self = weak.lock()) {
+            self->continueLoad(bound);
+        }
+    });
+
+    return true;
+}
+
+void VstPluginInstance::setFailed()
+{
+    LOGE() << "The plugin could not be loaded: " << m_resourceId;
+
+    m_hasFailed = true;
+    m_loadingFailed.notify();
+}
+
+bool VstPluginInstance::hasFailed() const
+{
+    return m_hasFailed;
+}
+
+Notification VstPluginInstance::loadingFailed() const
+{
+    return m_loadingFailed;
+}
+
+void VstPluginInstance::setInitialConfig(const audio::AudioUnitConfig& config)
+{
+    m_initialConfig = config;
+}
+
+bool VstPluginInstance::hasInitialConfig() const
+{
+    return m_initialConfig.has_value();
 }
 
 // FontDaw: the rest of load(), split out so that an ARA bind can finish it later
@@ -403,9 +482,11 @@ void VstPluginInstance::continueLoad(std::optional<bool> bound)
     ONLY_MAIN_THREAD(threadSecurer);
 
     //! Released while the bind waited (or answered twice)
-    if (!m_pluginProvider || m_isLoaded) {
+    if (!m_pluginProvider || m_isLoaded || m_hasFailed) {
         return;
     }
+
+    StepTrace stepTrace(m_resourceId, "finish");
 
     //! Also set by load(): this runs at once, or later from the bind's `done`
     const bool traced = trace::isEnabled();
@@ -433,11 +514,17 @@ void VstPluginInstance::continueLoad(std::optional<bool> bound)
 
     PluginControllerPtr controller = m_pluginProvider->controller();
     if (!controller) {
+        setFailed(); // FontDaw (FD-303)
         return;
     }
 
     controller->setComponentHandler(m_componentHandlerPtr);
     syncControllerToComponentState();
+
+    //! FontDaw (FD-303): before m_isLoaded: everything that reaches the plugin asks for that first
+    if (m_initialConfig) {
+        writeConfig(*m_initialConfig);
+    }
 
     m_isLoaded = true;
     m_loadingCompleted.notify();
@@ -620,6 +707,18 @@ void VstPluginInstance::setPluginConfig(const audio::AudioUnitConfig& config)
 
     if (!controller || !component) {
         LOGE() << "Unable to update settings for VST plugin";
+        return;
+    }
+
+    writeConfig(config);
+}
+
+// FontDaw (FD-303): also called by continueLoad(), before the plugin counts as loaded
+void VstPluginInstance::writeConfig(const audio::AudioUnitConfig& config)
+{
+    PluginControllerPtr controller = m_pluginProvider->controller();
+    PluginComponentPtr component = m_pluginProvider->component();
+    if (!controller || !component) {
         return;
     }
 
