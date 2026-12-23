@@ -302,6 +302,7 @@ TEST_F(Vst_LoadOrderTests, NothingStartsTheInstrumentBeforeItsSetUp)
     VstSynthesiser& synth = addInstrument(1);
     mpe::PlaybackData data;
     synth.setup(data);
+    synth.setPlaybackPosition(audio::TimePosition::fromSamples(0, 48000));
 
     //! In the last call of the load: what the audio thread could do between the load and the set-up
     Calls before;
