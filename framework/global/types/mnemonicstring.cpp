@@ -30,8 +30,13 @@ using namespace muse;
 #ifndef NO_QT_SUPPORT
 static QString processMnemonic(const QString& str, bool showUnderlines)
 {
+    //! FontDaw (FD-443 untrusted-names-in-rich-text-labels): with the underlines it is rich text, so the rest is escaped
+    auto processed = [showUnderlines](QChar c) {
+        return showUnderlines ? QString(c).toHtmlEscaped() : QString(c);
+    };
+
     if (str.size() <= 1) {
-        return str;
+        return str.isEmpty() ? str : processed(str.front());
     }
 
     QString result;
@@ -48,14 +53,14 @@ static QString processMnemonic(const QString& str, bool showUnderlines)
             }
 
             if (showUnderlines && *c != '&') {
-                result.append(QStringLiteral("<u>")).append(*c).append(QStringLiteral("</u>"));
+                result.append(QStringLiteral("<u>")).append(processed(*c)).append(QStringLiteral("</u>"));
                 ++c;
                 --l;
                 continue;
             }
         }
 
-        result.append(*c);
+        result.append(processed(*c));
         ++c;
         --l;
     }

@@ -32,6 +32,11 @@ PopupPanel {
     property string description: ""
     property var additionalInfoModel: undefined
 
+    //! FontDaw (FD-443 untrusted-names-in-rich-text-labels): for a text that is put into markup
+    function escaped(text: string): string {
+        return text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+    }
+
     property Component buttonsPanel: null
     property var mainButton: null
 
@@ -134,8 +139,9 @@ PopupPanel {
                 font: ui.theme.largeBodyFont
 
                 text: root.additionalInfoModel
-                      ?.map(pair => `${pair.title} <b>${pair.value}</b>`)
-                      ?.join(" | ")
+                      ?.map(pair => `${pair.title} <b>${root.escaped(pair.value)}</b>`)
+                      ?.join(" | ") ?? ""
+                textFormat: Text.StyledText
             }
         }
 

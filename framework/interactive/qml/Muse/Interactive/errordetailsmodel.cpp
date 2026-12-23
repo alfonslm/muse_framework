@@ -41,6 +41,17 @@ static QString toPlainText(const QString& html)
     return doc.toPlainText();
 }
 
+//! FontDaw (FD-443 untrusted-names-in-rich-text-labels): the view shows rich text for the bold beginning of an error. The rest can hold names from a received
+//! file, so no other tag is let through
+static QString onlyBold(const QString& text)
+{
+    QString result = text.toHtmlEscaped();
+    result.replace("&lt;b&gt;", "<b>");
+    result.replace("&lt;/b&gt;", "</b>");
+
+    return result;
+}
+
 ErrorDetailsModel::ErrorDetailsModel(QObject* parent)
     : QAbstractListModel(parent)
 {
@@ -86,8 +97,9 @@ void ErrorDetailsModel::load(const QString& detailedText)
 
     for (const QString& error : errors) {
         QVariantMap item;
-        item[ERROR_TEXT_KEY] = error;
-        item[ERROR_PLAIN_TEXT_KEY] = toPlainText(error);
+        const QString safeError = onlyBold(error);
+        item[ERROR_TEXT_KEY] = safeError;
+        item[ERROR_PLAIN_TEXT_KEY] = toPlainText(safeError);
 
         m_items << item;
     }

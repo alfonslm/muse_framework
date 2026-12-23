@@ -117,13 +117,13 @@ public:
 
     struct Text {
         std::string text;
-        TextFormat format = TextFormat::Auto;
+        TextFormat format = TextFormat::PlainText; // FontDaw (FD-443 untrusted-names-in-rich-text-labels): markup is asked for
         std::string detailedText;
 
         Text() = default;
         Text(const char* t)
-            : text(t), format(TextFormat::Auto) {}
-        Text(const std::string& t, const TextFormat& f = TextFormat::Auto)
+            : text(t) {}
+        Text(const std::string& t, const TextFormat& f = TextFormat::PlainText)
             : text(t), format(f) {}
     };
 
