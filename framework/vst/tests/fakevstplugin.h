@@ -48,6 +48,9 @@ struct FakePluginData {
     //! setState() refuses the state and keeps what the plug-in had
     bool refusesState = false;
 
+    //! The controller's own setState() refuses
+    bool controllerRefusesState = false;
+
     //! What the host called, in order: "component.initialize", "controller.setComponentHandler", …
     std::vector<std::string> calls;
 
@@ -234,7 +237,12 @@ public:
         return m_data->call("controller.setComponentState");
     }
 
-    Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream*) override { return Steinberg::kResultOk; }
+    Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream*) override
+    {
+        const Steinberg::tresult result = m_data->call("controller.setState");
+        return m_data->controllerRefusesState ? Steinberg::kResultFalse : result;
+    }
+
     Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream*) override { return Steinberg::kNotImplemented; }
     Steinberg::int32 PLUGIN_API getParameterCount() override { return 0; }
 
