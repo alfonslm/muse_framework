@@ -34,7 +34,9 @@
 #include "modularity/ioc.h"
 
 #include "vst/internal/fx/vstfxprocessor.h"
+#include "vst/internal/synth/vstsynthesiser.h"
 #include "vst/internal/vsthostcontext.h"
+#include "vst/internal/vstinstancesregister.h"
 #include "vst/internal/vstplugininstance.h"
 #include "vst/internal/vstpluginstate.h"
 #include "vst/ivstmodulesrepository.h"
@@ -313,4 +315,71 @@ TEST_F(Vst_StateGapTests, APluginThatThrowsKeepsTheStoredState)
     m_instance->refreshConfig();
     processAll();
     EXPECT_EQ(projectState(), "edited");
+}
+
+//! An instrument keeps its stored state in the same way: it has the same kind of instance, with an owner of its own
+class Vst_InstrumentStateGapTests : public Vst_StateGapTests
+{
+protected:
+    void SetUp() override
+    {
+        Vst_StateGapTests::SetUp();
+        m_register = std::make_shared<VstInstancesRegister>();
+        modularity::globalIoc()->registerExport<IVstInstancesRegister>("vst", m_register);
+    }
+
+    void TearDown() override
+    {
+        m_synth.reset();
+        m_register->unregisterAllInstrPlugin();
+        modularity::globalIoc()->unregister<IVstInstancesRegister>("vst");
+        Vst_StateGapTests::TearDown();
+    }
+
+    void addInstrument()
+    {
+        audio::AudioInputParams params;
+        params.resourceMeta.id = PLUGIN_ID;
+        params.resourceMeta.type = audio::resourceTypeName(audio::AudioResourceType::VstPlugin);
+        params.configuration[STATE_KEY] = "stored";
+        m_synth = std::make_shared<VstSynthesiser>(1, params);
+        m_synth->init(audio::OutputSpec { 48000, 512, 2 });
+        processAll();
+    }
+
+    std::string storedState() const { return m_synth->params().configuration.at(STATE_KEY); }
+
+    std::shared_ptr<VstInstancesRegister> m_register;
+    std::shared_ptr<VstSynthesiser> m_synth;
+};
+
+TEST_F(Vst_InstrumentStateGapTests, AChangeReportedWhileLoadingDoesNotReplaceTheStoredState)
+{
+    m_plugin->reportsChangeWhileLoading = true;
+    addInstrument();
+
+    EXPECT_EQ(m_plugin->state, "stored");
+    EXPECT_EQ(storedState(), "stored");
+
+    m_plugin->state = "edited";
+    m_plugin->reportChange();
+    processAll();
+    EXPECT_EQ(storedState(), "edited");
+}
+
+TEST_F(Vst_InstrumentStateGapTests, ARefusedStateStaysUntilTheInstrumentIsChanged)
+{
+    m_plugin->refusesState = true;
+    addInstrument();
+    ASSERT_EQ(m_plugin->state, "default");
+
+    m_plugin->reportChange();
+    m_register->instrumentPlugin(PLUGIN_ID, 1)->refreshConfig(); // its editor closes
+    processAll();
+    EXPECT_EQ(storedState(), "stored");
+
+    m_plugin->state = "edited";
+    m_plugin->reportChange();
+    processAll();
+    EXPECT_EQ(storedState(), "edited");
 }
