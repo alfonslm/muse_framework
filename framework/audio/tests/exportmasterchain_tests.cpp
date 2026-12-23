@@ -36,6 +36,7 @@
 
 #include <cmath>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include "global/async/processevents.h"
@@ -122,6 +123,48 @@ private:
     bool m_isExportCopy = false;
 };
 
+//! What PositionFx was told for each block it processed, by every instance of it (the multi-file export
+//! renders on worker threads)
+struct SeenPosition {
+    double playheadSecs = -1.0; // the playhead given with setPlayheadPosition()
+    samples_t blockPosition = 0; // the position given to process()
+};
+std::mutex s_seenPositionsMutex;
+std::vector<SeenPosition> s_seenPositions;
+
+//! FontDaw (FD-221): writes down where it is told to be; it does nothing to the audio
+class PositionFx : public IFxProcessor
+{
+public:
+    explicit PositionFx(const AudioFxParams& params)
+        : m_params(params) {}
+
+    AudioFxType type() const override { return AudioFxType::MuseFx; }
+    std::string name() const override { return "PositionFx"; }
+    const AudioFxParams& params() const override { return m_params; }
+    async::Channel<AudioFxParams> paramsChanged() const override { return m_paramsChanged; }
+    void setOutputSpec(const OutputSpec&) override {}
+    bool active() const override { return m_params.active; }
+    void setActive(bool active) override { m_params.active = active; }
+    void setMode(const ProcessMode) override {}
+    bool shouldProcessDuringSilence() const override { return false; }
+    void setPlayheadPosition(PlayheadPositionPtr playhead) override { m_playhead = playhead; }
+
+    void process(float*, samples_t, samples_t playbackPosition) override
+    {
+        SeenPosition seen;
+        seen.playheadSecs = m_playhead ? m_playhead->currentPosition().time().raw() : -1.0;
+        seen.blockPosition = playbackPosition;
+        std::lock_guard lock(s_seenPositionsMutex);
+        s_seenPositions.push_back(seen);
+    }
+
+private:
+    AudioFxParams m_params;
+    async::Channel<AudioFxParams> m_paramsChanged;
+    PlayheadPositionPtr m_playhead;
+};
+
 //! Only what AudioContext needs for clip tracks and effects; the master's effect is HalfGainFx
 class FakeAudioFactory : public IAudioFactory
 {
@@ -159,6 +202,8 @@ public:
         for (const auto& fx : fxChain) {
             if (fx.second.resourceMeta.id == "SlowLoadingFx") {
                 fxList.push_back(std::make_shared<SlowLoadingFx>(fx.second, false));
+            } else if (fx.second.resourceMeta.id == "PositionFx") {
+                fxList.push_back(std::make_shared<PositionFx>(fx.second));
             } else if (trackId == MASTER_TRACK_ID) {
                 fxList.push_back(std::make_shared<HalfGainFx>(fx.second));
             }
@@ -553,4 +598,218 @@ TEST_F(Audio_ExportAuxCopiesWaitTests, ReadyAtOnceNeedsNoWait)
     process(2);
     ASSERT_TRUE(m_done);
     EXPECT_TRUE(m_result.ret) << m_result.ret.toString();
+}
+
+//! FontDaw (FD-221): what reads the playhead during an export: fader and pan automation, and effects.
+//! The track plays a constant level for one second, so the level in the file is the automation's.
+class Audio_ExportAutomationTests : public Audio_ExportMasterChainTests
+{
+protected:
+    static constexpr double LENGTH = 1.0;
+    static constexpr double POINTS[] = { 0.1, 0.3, 0.5, 0.7, 0.9 };
+    //! A fader follows its automation with a delay of up to 1024 frames and one block
+    static constexpr double LAG = (1024 + 512) / double(SAMPLE_RATE);
+    static constexpr float DB_PER_SEC = 60.f;
+
+    struct Stereo {
+        std::vector<float> samples;
+
+        float db(double secs, size_t channel) const
+        {
+            const size_t index = static_cast<size_t>(secs * SAMPLE_RATE) * 2 + channel;
+            return index < samples.size() ? 20.f * std::log10(std::max(std::abs(samples[index]) / SOURCE_LEVEL, 1e-6f)) : NAN;
+        }
+    };
+
+    void SetUp() override
+    {
+        Audio_ExportMasterChainTests::SetUp();
+        m_context->setDuration(LENGTH);
+        s_seenPositions.clear();
+    }
+
+    static AutomationEnvelope line(float from, float to)
+    {
+        mpe::AutomationPoint first;
+        first.outValue = from;
+        mpe::AutomationPoint last;
+        last.inValue = mpe::AutomationPoint::ExplicitArrival { to, {} };
+        last.outValue = to;
+
+        AutomationEnvelope envelope;
+        envelope.insert({ secs_t(0.0), first });
+        envelope.insert({ secs_t(LENGTH), last });
+        return envelope;
+    }
+
+    //! From 0 dB down to -60 dB, evenly in dB
+    void fadeOut(TrackId trackId)
+    {
+        ControlParams control = m_context->params(trackId).val.control;
+        control.volume = line(60.f / 72.f, 0.f); // of the range from -60 to +12 dB
+        m_context->setControlParams(trackId, control);
+    }
+
+    //! From the left to the right
+    void panAcross(TrackId trackId)
+    {
+        ControlParams control = m_context->params(trackId).val.control;
+        control.balance = line(0.f, 1.f);
+        m_context->setControlParams(trackId, control);
+    }
+
+    static Stereo read(io::Buffer& file, const RetVal<SoundTrackResult>& result)
+    {
+        EXPECT_TRUE(result.ret) << result.ret.toString();
+        const ByteArray& data = file.data();
+        RetVal<codec::IAudioDecoderPtr> decoder = codec::makeDecoder(data.constData(), data.size());
+        EXPECT_TRUE(decoder.ret) << decoder.ret.toString();
+        return decoder.ret ? Stereo { codec::decodeAll(*decoder.val).val.samples } : Stereo {};
+    }
+
+    Stereo exportFile(bool multi)
+    {
+        io::Buffer file;
+        EXPECT_TRUE(file.open(io::IODevice::ReadWrite));
+
+        RetVal<SoundTrackResult> result;
+        result.ret = make_ret(Ret::Code::UnknownError);
+        auto done = [&result](const RetVal<SoundTrackResult>& r) { result = r; };
+        if (multi) {
+            SoundTrackTarget target;
+            target.trackIds = { m_trackId };
+            target.dstDevice = &file;
+            m_context->saveSoundTracks({ target }, floatWav(), SoundTracksExportOptions {}).onResolve(nullptr, done);
+        } else {
+            m_context->saveSoundTrack(file, floatWav()).onResolve(nullptr, done);
+        }
+        async::processMessages();
+        return read(file, result);
+    }
+
+    //! The same second as the driver would hear it
+    Stereo playLive()
+    {
+        m_execOperation.execOperation(OperationType::QuickOperation, [this]() { m_context->play(); });
+        async::processMessages();
+
+        constexpr samples_t BLOCK = 512;
+        Stereo result;
+        std::vector<float> block(BLOCK * 2);
+        while (result.samples.size() < static_cast<size_t>(LENGTH * SAMPLE_RATE) * 2) {
+            std::fill(block.begin(), block.end(), 0.f);
+            m_context->process(block.data(), BLOCK);
+            result.samples.insert(result.samples.end(), block.begin(), block.end());
+        }
+        m_execOperation.execOperation(OperationType::QuickOperation, [this]() { m_context->stop(); });
+        return result;
+    }
+
+    static void expectFadeOut(const Stereo& audio)
+    {
+        for (double t : POINTS) {
+            const float expected = -DB_PER_SEC * static_cast<float>(t);
+            const float level = audio.db(t, 0);
+            RecordProperty("at_" + std::to_string(static_cast<int>(t * 1000)) + "ms", std::to_string(level));
+            EXPECT_LE(level, expected + DB_PER_SEC * LAG) << "at " << t << " s";
+            EXPECT_GE(level, expected - 0.5f) << "at " << t << " s";
+        }
+    }
+
+    static void expectPanAcross(const Stereo& audio)
+    {
+        for (double t : POINTS) {
+            // balanceGain(): left 1 - b, right 1 + b, with b from -1 to 1
+            const float left = dbToGain(audio.db(t, 0));
+            const float right = dbToGain(audio.db(t, 1));
+            EXPECT_NEAR(left, 2.f * (1.f - t), 2.f * LAG + 0.01f) << "left at " << t << " s";
+            EXPECT_NEAR(right, 2.f * t, 2.f * LAG + 0.01f) << "right at " << t << " s";
+        }
+    }
+
+    void addPositionFx(TrackId trackId)
+    {
+        AudioFxParams fx;
+        fx.resourceMeta.id = "PositionFx";
+        fx.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
+        fx.chainOrder = 0;
+        fx.active = true;
+        m_context->setFxChainParams(trackId, { { 0, fx } });
+    }
+
+    //! The effect is told a position that moves with the blocks, from 0 to the end
+    static void expectMovingPosition()
+    {
+        ASSERT_GT(s_seenPositions.size(), 10u);
+        for (size_t i = 0; i < s_seenPositions.size(); ++i) {
+            const double expected = static_cast<double>(i * 512) / SAMPLE_RATE;
+            ASSERT_NEAR(s_seenPositions[i].playheadSecs, expected, 1e-4)
+                << "playhead in block " << i << " of " << s_seenPositions.size()
+                << "; the position given to process() is " << s_seenPositions[i].blockPosition;
+        }
+    }
+};
+
+//! The control: what the exports are compared with is what live playback does
+TEST_F(Audio_ExportAutomationTests, Live_VolumeAutomation)
+{
+    fadeOut(m_trackId);
+    expectFadeOut(playLive());
+}
+
+TEST_F(Audio_ExportAutomationTests, Live_PanAutomation)
+{
+    panAcross(m_trackId);
+    expectPanAcross(playLive());
+}
+
+TEST_F(Audio_ExportAutomationTests, Live_EffectPosition)
+{
+    addPositionFx(m_trackId);
+    playLive();
+    expectMovingPosition();
+}
+
+TEST_F(Audio_ExportAutomationTests, SingleFile_VolumeAutomation)
+{
+    fadeOut(m_trackId);
+    expectFadeOut(exportFile(false));
+}
+
+TEST_F(Audio_ExportAutomationTests, SingleFile_PanAutomation)
+{
+    panAcross(m_trackId);
+    expectPanAcross(exportFile(false));
+}
+
+TEST_F(Audio_ExportAutomationTests, SingleFile_MasterVolumeAutomation)
+{
+    fadeOut(MASTER_TRACK_ID);
+    expectFadeOut(exportFile(false));
+}
+
+TEST_F(Audio_ExportAutomationTests, SingleFile_EffectPosition)
+{
+    addPositionFx(m_trackId);
+    exportFile(false);
+    expectMovingPosition();
+}
+
+TEST_F(Audio_ExportAutomationTests, MultiFile_VolumeAutomation)
+{
+    fadeOut(m_trackId);
+    expectFadeOut(exportFile(true));
+}
+
+TEST_F(Audio_ExportAutomationTests, MultiFile_PanAutomation)
+{
+    panAcross(m_trackId);
+    expectPanAcross(exportFile(true));
+}
+
+TEST_F(Audio_ExportAutomationTests, MultiFile_EffectPosition)
+{
+    addPositionFx(m_trackId);
+    exportFile(true);
+    expectMovingPosition();
 }
