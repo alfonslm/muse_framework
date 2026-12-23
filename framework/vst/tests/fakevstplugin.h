@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -47,6 +48,10 @@ struct FakePluginData {
 
     //! setState() refuses the state and keeps what the plug-in had
     bool refusesState = false;
+
+    //! setState() refuses by throwing, and getState() throws as long as this is set
+    bool throwsInSetState = false;
+    bool throwsInGetState = false;
 
     //! The controller's own setState() refuses
     bool controllerRefusesState = false;
@@ -187,6 +192,9 @@ public:
     Steinberg::tresult PLUGIN_API setState(Steinberg::IBStream* stream) override
     {
         const Steinberg::tresult result = m_data->call("component.setState");
+        if (m_data->throwsInSetState) {
+            throw std::runtime_error("setState");
+        }
         if (result != Steinberg::kResultOk || m_data->refusesState) {
             return Steinberg::kResultFalse;
         }
@@ -197,6 +205,9 @@ public:
     Steinberg::tresult PLUGIN_API getState(Steinberg::IBStream* stream) override
     {
         m_data->call("component.getState");
+        if (m_data->throwsInGetState) {
+            throw std::runtime_error("getState");
+        }
         return stream->write(m_data->state.data(), static_cast<Steinberg::int32>(m_data->state.size()), nullptr);
     }
 
