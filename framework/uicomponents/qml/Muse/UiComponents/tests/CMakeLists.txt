@@ -25,13 +25,18 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/intinputvalidator_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sectionproxymodel_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/sortfilterproxymodel_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/styledtextlabel_tests.cpp # FontDaw (FD-443)
 
     ${CMAKE_CURRENT_LIST_DIR}/sectionedmodel.h
     )
 
 set(MODULE_TEST_LINK
     Qt::Qml
+    Qt::Quick
+    Qt::Network
     muse_uicomponents_qml
     )
+
+set(MODULE_TEST_DATA_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 include(SetupGTest)

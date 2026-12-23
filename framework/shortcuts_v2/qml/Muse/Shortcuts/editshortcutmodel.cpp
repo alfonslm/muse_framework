@@ -218,7 +218,7 @@ QString EditShortcutModel::conflictWarning() const
         return QString();
     }
 
-    return muse::qtrc("shortcuts", "This shortcut is already assigned to: <b>%1</b>").arg(title);
+    return muse::qtrc("shortcuts", "This shortcut is already assigned to: <b>%1</b>").arg(title.toHtmlEscaped()); // FontDaw (FD-443 untrusted-names-in-rich-text-labels)
 }
 
 bool EditShortcutModel::trySave()
@@ -238,7 +238,7 @@ bool EditShortcutModel::trySave()
     }
 
     QString str = conflictWarn + "<br><br>" + muse::qtrc("shortcuts", "Are you sure you want to assign it to <b>%1</b> instead?")
-                  .arg(m_originShortcutTitle);
+                  .arg(m_originShortcutTitle.toHtmlEscaped());
 
     IInteractive::Text text(str.toStdString(), IInteractive::TextFormat::RichText);
 

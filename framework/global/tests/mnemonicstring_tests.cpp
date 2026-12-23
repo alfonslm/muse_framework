@@ -58,7 +58,7 @@ TEST_F(Global_MnemonicStringTests, processMnemonic)
 
         //! [CHECK]
         EXPECT_EQ(mStr.qTranslatedWithMnemonicAmpersand(), "Ampersand && Mnemonic");
-        EXPECT_EQ(mStr.qTranslatedWithMnemonicUnderline(), "Ampersand & Mnemonic");
+        EXPECT_EQ(mStr.qTranslatedWithMnemonicUnderline(), "Ampersand &amp; Mnemonic");
         EXPECT_EQ(mStr.qTranslatedWithoutMnemonic(), "Ampersand & Mnemonic");
     }
 
@@ -88,9 +88,22 @@ TEST_F(Global_MnemonicStringTests, processMnemonic)
 
         //! [CHECK]
         EXPECT_EQ(mStr.qTranslatedWithMnemonicAmpersand(), "Mu&lti && Mnemonic");
-        EXPECT_EQ(mStr.qTranslatedWithMnemonicUnderline(), "Mu<u>l</u>ti & Mnemonic");
+        EXPECT_EQ(mStr.qTranslatedWithMnemonicUnderline(), "Mu<u>l</u>ti &amp; Mnemonic");
         EXPECT_EQ(mStr.qTranslatedWithoutMnemonic(), "Multi & Mnemonic");
     }
+}
+
+//! FontDaw (FD-443 untrusted-names-in-rich-text-labels): the underlined title is shown as rich text, and can hold a name from a received file
+TEST_F(Global_MnemonicStringTests, markupInTheTitleIsEscaped)
+{
+    MnemonicString mStr(TranslatableString::untranslatable("&Open <img src=\"http://example.com/x.png\">"));
+
+    EXPECT_EQ(mStr.qTranslatedWithMnemonicUnderline(), "<u>O</u>pen &lt;img src=&quot;http://example.com/x.png&quot;&gt;");
+    EXPECT_EQ(mStr.qTranslatedWithoutMnemonic(), "Open <img src=\"http://example.com/x.png\">");
+
+    MnemonicString one(TranslatableString::untranslatable("<"));
+    EXPECT_EQ(one.qTranslatedWithMnemonicUnderline(), "&lt;");
+    EXPECT_EQ(one.qTranslatedWithoutMnemonic(), "<");
 }
 
 TEST_F(Global_MnemonicStringTests, plain)
