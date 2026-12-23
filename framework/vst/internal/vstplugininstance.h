@@ -164,8 +164,9 @@ private:
     bool m_isConfigApplied = false;
     bool m_reportPending = false;
 
-    //! FontDaw (FD-344): what the plugin held after it refused its stored state. The stored state stays in the project until
-    //! the plugin reports a change, or holds something else when its editor closes
+    //! FontDaw (FD-344): the plugin refused its stored state, and what it held right after (nothing, when it could not be read).
+    //! The stored state stays in the project until the plugin holds something else
+    bool m_isStateRefused = false;
     std::optional<muse::audio::AudioUnitConfig> m_stateAfterRefusal;
 
     std::optional<uint32_t> m_processContextRequirements;
