@@ -22,6 +22,8 @@
 
 #include "vstactionscontroller.h"
 
+#include "audio/common/rpc/irpcchannel.h" // FontDaw (FD-349)
+
 #include "rcommand/actiontocommand.h"
 
 #include "../vstcommands.h"
@@ -83,7 +85,10 @@ muse::Ret VstActionsController::fxEditor(const OpenFxEditorCommand& command)
         return make_ret(Ret::Code::BadArgs);
     }
 
-    auto instance = instancesRegister()->fxPlugin(command.resourceId, command.trackId, command.chainOrder);
+    //! FontDaw (FD-349 shared-master-fx): this window's master, not another's
+    const audio::TrackId trackId = command.trackId == audio::MASTER_TRACK_ID
+                                   ? audio::masterFxTrackId(audio::rpc::ctxId(iocContext())) : command.trackId;
+    auto instance = instancesRegister()->fxPlugin(command.resourceId, trackId, command.chainOrder);
 
     if (command.operation == "close" && !instance) {
         return make_ret(Ret::Code::BadArgs);
