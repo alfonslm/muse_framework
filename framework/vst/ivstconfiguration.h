@@ -38,6 +38,11 @@ public:
     virtual void setUserVstDirectories(const io::paths_t& paths) = 0;
     virtual async::Channel<io::paths_t> userVstDirectoriesChanged() const = 0;
 
+    //! FontDaw (FD-303 open-stall): a plugin gets its stored state as the last step of its load, before the engine sets it up,
+    //! and not in a message after that. Off by default; read when an instance is made
+    virtual bool loadPluginsOneByOne() const = 0;
+    virtual void setLoadPluginsOneByOne(bool value) = 0;
+
     // dev
     virtual std::string usedVstView() const = 0;
     virtual void setUsedVstView(const std::string& code) = 0;

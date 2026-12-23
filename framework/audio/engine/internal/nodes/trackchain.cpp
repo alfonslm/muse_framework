@@ -105,3 +105,18 @@ SignalNodePtr TrackChain::signal() const
 {
     return m_signal;
 }
+
+void TrackChain::setPlayheadPosition(const PlayheadPositionPtr& playheadPosition)
+{
+    if (auto source = std::dynamic_pointer_cast<AudioSourceNode>(m_source)) {
+        source->setPlayheadPosition(playheadPosition);
+    }
+
+    if (m_fxChain) {
+        m_fxChain->setPlayheadPosition(playheadPosition);
+    }
+
+    if (m_control) {
+        m_control->setPlayheadPosition(playheadPosition);
+    }
+}

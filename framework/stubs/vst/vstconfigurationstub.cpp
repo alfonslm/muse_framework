@@ -40,6 +40,15 @@ async::Channel<io::paths_t> VstConfigurationStub::userVstDirectoriesChanged() co
     return stub;
 }
 
+bool VstConfigurationStub::loadPluginsOneByOne() const
+{
+    return false;
+}
+
+void VstConfigurationStub::setLoadPluginsOneByOne(bool)
+{
+}
+
 std::string VstConfigurationStub::usedVstView() const
 {
     return std::string();
