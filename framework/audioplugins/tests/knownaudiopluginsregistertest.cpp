@@ -404,6 +404,10 @@ TEST_F(AudioPlugins_KnownAudioPluginsRegisterTest, PluginPath_OfAMovedPluginIsTh
 
     EXPECT_TRUE(isPluginFound(*m_knownPlugins, "Reverb"));
     EXPECT_EQ(m_knownPlugins->pluginPath("Reverb"), after.path);
+
+    //! A copy that failed its check is there, but the checked one wins, whatever the order
+    ASSERT_TRUE(m_knownPlugins->setPluginsState({ before.path }, AudioPluginState::Error));
+    EXPECT_EQ(m_knownPlugins->pluginPath("Reverb"), after.path);
 }
 
 TEST_F(AudioPlugins_KnownAudioPluginsRegisterTest, Load_MigrationFailure_LeavesRegisterEmpty)
