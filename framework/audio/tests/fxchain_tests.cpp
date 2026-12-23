@@ -29,6 +29,8 @@
 
 #include "async/asyncable.h"
 
+#include "audio/common/audioutils.h"
+#include "audio/engine/internal/fx/musefxresolver.h"
 #include "audio/engine/internal/nodes/fxchain.h"
 
 using namespace muse;
@@ -133,6 +135,43 @@ TEST_F(Audio_FxChainTests, AMissingEffectPassesTheSignalThrough)
 
     EXPECT_EQ(buffer, std::vector<float>(8, 0.5f));
     EXPECT_TRUE(m_chain->isReady());
+}
+
+//! A built-in effect of a later version: the engine's own resolver makes what it knows, the other keeps its entry
+TEST_F(Audio_FxChainTests, AnUnknownBuiltInEffectKeepsItsEntryAndPassesTheSignalThrough)
+{
+    AudioFxParams unknown;
+    unknown.resourceMeta.id = "Effect of a later version";
+    unknown.resourceMeta.vendor = "Acme";
+    unknown.resourceMeta.type = resourceTypeName(AudioResourceType::NativeEffect);
+    unknown.configuration["parameters"] = "stored state";
+    unknown.active = true;
+    ASSERT_FALSE(isBuiltInEffectFound(unknown.resourceMeta.id));
+
+    fx::MuseFxResolver resolver;
+    const AudioFxChain spec { { 0, unknown } };
+    m_chain = std::make_shared<FxChain>();
+    m_chain->setFxList(resolver.resolveFxList(1, spec, OutputSpec { 48000, 64, 2 }));
+    m_chain->setFxChainSpec(spec);
+
+    EXPECT_EQ(m_chain->fxChainSpec(), spec);
+
+    std::vector<float> buffer(8, 0.25f);
+    m_chain->process(buffer.data(), 4);
+    EXPECT_EQ(buffer, std::vector<float>(8, 0.25f));
+}
+
+//! Every effect that counts as found can be made
+TEST_F(Audio_FxChainTests, EveryListedBuiltInEffectIsMade)
+{
+    fx::MuseFxResolver resolver;
+    for (const AudioResourceMeta& meta : builtInEffects()) {
+        AudioFxParams params;
+        params.resourceMeta = meta;
+        params.active = true;
+        EXPECT_TRUE(isBuiltInEffectFound(meta.id));
+        EXPECT_EQ(resolver.resolveFxList(1, { { 0, params } }, OutputSpec { 48000, 64, 2 }).size(), 1u) << meta.id;
+    }
 }
 
 //! A slot the user has emptied ("No effect") goes, as before
