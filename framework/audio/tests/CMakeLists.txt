@@ -66,6 +66,7 @@ if (NOT WEBENGINE_FACADE_MODE)
     list(APPEND MODULE_TEST_SRC
         ${CMAKE_CURRENT_LIST_DIR}/fluidsynthspec_tests.cpp
         ${CMAKE_CURRENT_LIST_DIR}/reverb_tests.cpp # FontDaw (FD-355 reverb-gaps)
+        ${CMAKE_CURRENT_LIST_DIR}/fluidsynthtail_tests.cpp # FontDaw (FD-353)
         )
 endif()
 

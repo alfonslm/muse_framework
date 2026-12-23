@@ -25,6 +25,7 @@
 #include <fluidsynth.h>
 
 #include "audio/common/audioerrors.h"
+#include "audio/common/audiosanitizer.h"
 #include "audio/common/audiotypes.h"
 
 #include "sfcachedloader.h"
@@ -156,6 +157,7 @@ Ret FluidSynth::init(const OutputSpec& spec)
 void FluidSynth::createFluidInstance()
 {
     m_fluid->synth = new_fluid_synth(m_fluid->settings);
+    m_isUsed.store(false, std::memory_order_relaxed); // FontDaw (FD-353)
 
     fluid_sfloader_t* sfloader = new_fluid_sfloader(loadSoundFont, delete_fluid_sfloader);
 
@@ -269,6 +271,15 @@ void FluidSynth::setMode(const ProcessMode mode)
         return;
     }
 
+    //! FontDaw (FD-353): an export starts with a new synth, and playback after it too. Otherwise what still sounds
+    //! goes into the export, or from it into playback: after a notes off (doFlushSound) the voices sound on in
+    //! their release, and fluid_synth_system_reset() sends a notes off itself, so it does not stop them either.
+    //! A synth that has not played yet is new already (setOutputSpec() made it for another sample rate)
+    if (m_fluid->synth && m_isUsed.load(std::memory_order_relaxed) && (m_mode == ProcessMode::PlayingOffline || mode == ProcessMode::PlayingOffline)) {
+        ONLY_ON_OPERATION_EXEC; // the audio callback must not render while the synth is replaced
+        recreateFluidInstance();
+    }
+
     AbstractSynthesizer::setMode(mode);
 
     m_sequencer.setActive(isModePlaying(mode));
@@ -302,6 +313,12 @@ void FluidSynth::setOutputSpec(const OutputSpec& spec)
         fluid_settings_setnum(m_fluid->settings, "synth.sample-rate", static_cast<double>(spec.sampleRate));
     }
 
+    recreateFluidInstance();
+}
+
+//! FontDaw (FD-353): was the end of setOutputSpec()
+void FluidSynth::recreateFluidInstance()
+{
     if (m_fluid->synth) {
         delete_fluid_synth(m_fluid->synth);
     }
@@ -461,6 +478,8 @@ samples_t FluidSynth::process(float* buffer, samples_t samplesPerChannel)
 
 bool FluidSynth::processSequence(const FluidSequencer::EventSequence& sequence, const samples_t samples, float* buffer)
 {
+    m_isUsed.store(true, std::memory_order_relaxed); // FontDaw (FD-353)
+
     if (!sequence.empty()) {
         m_tuning.reset();
     }
