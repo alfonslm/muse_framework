@@ -972,10 +972,6 @@ void AudioContext::setFxChainParams(const TrackId trackId, const AudioFxChain& p
             //! FontDaw (FD-232): a new fx chain (a LongOperation request). Forced: its new fx nodes need their
             //! bypass lines even when the chain's latency is the same as before
             updateLatencyCompensation(ApplyIn::RunningOperation, true);
-        } else if (t->chain && t->chain->fxChain() && t->chain->fxChain()->hasEntryWithoutProcessor()) {
-            //! FontDaw (FD-345 fx-dropped): the same effects again, but one was not found: its plugin may be there by now
-            onFxChainParamsChanged(*t, params);
-            updateLatencyCompensation(ApplyIn::RunningOperation, true);
         }
     }
 }

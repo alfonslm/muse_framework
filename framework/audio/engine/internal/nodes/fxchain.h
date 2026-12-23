@@ -46,8 +46,6 @@ public:
     void setFxChainSpec(const AudioFxChain& fxChainSpec);
     const AudioFxChain& fxChainSpec() const;
     async::Channel<AudioFxChain> fxChainSpecChanged() const;
-    //! FontDaw (FD-345 fx-dropped): an effect's plugin was not found (setFxChainSpec)
-    bool hasEntryWithoutProcessor() const;
 
     void setPlayheadPosition(PlayheadPositionPtr playheadPosition);
 
