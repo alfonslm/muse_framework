@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "audiotypes.h"
 #include "soundfonttypes.h"
 
@@ -35,6 +37,19 @@ inline AudioResourceMeta makeReverbMeta()
     meta.attributes.emplace(HAS_NATIVE_EDITOR_SUPPORT_ATTRIBUTE, u"true");
 
     return meta;
+}
+
+//! FontDaw (FD-345 fx-dropped): the effects this version has of its own. The one list for the engine, which makes them, and the
+//! app, which marks an effect that is not in it: a project from a later version can hold one
+inline AudioResourceMetaList builtInEffects()
+{
+    return { makeReverbMeta() };
+}
+
+inline bool isBuiltInEffectFound(const AudioResourceId& id)
+{
+    const AudioResourceMetaList effects = builtInEffects();
+    return std::any_of(effects.cbegin(), effects.cend(), [&id](const AudioResourceMeta& meta) { return meta.id == id; });
 }
 
 inline String audioResourceTypeToString(const muse::audioplugins::PluginType& metaType)
