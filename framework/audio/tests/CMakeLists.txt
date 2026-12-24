@@ -48,6 +48,8 @@ set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/latencycompensation_tests.cpp
     # FontDaw (FD-284)
     ${CMAKE_CURRENT_LIST_DIR}/audiodropouts_tests.cpp
+    # FontDaw (FD-345 fx-dropped)
+    ${CMAKE_CURRENT_LIST_DIR}/fxchain_tests.cpp
 )
 
 # FontDaw: these test the WAV encoder and the sound track writer, which are built only with audio export

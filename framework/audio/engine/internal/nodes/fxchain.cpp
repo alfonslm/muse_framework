@@ -82,6 +82,11 @@ void FxChain::setFxChainSpec(const AudioFxChain& fxChainSpec)
         if (FxNodePtr fx = findFxNode(*it)) {
             fx->setBypassed(!it->second.active);
             ++it;
+        } else if (it->second.isValid()) {
+            //! FontDaw (FD-345 fx-dropped): the effect's plugin was not found, so it has no processor. Its entry stays, with the
+            //! plugin's stored state: the app saves what this specification holds. The signal passes the slot by
+            LOGW() << name() << ": no processor for " << it->second.resourceMeta.id << ", its settings are kept";
+            ++it;
         } else {
             it = m_fxChainSpec.erase(it);
         }

@@ -22,6 +22,8 @@
 
 #include "vstmodulesrepository.h"
 
+#include "audioplugins/audiopluginsutils.h" // FontDaw (FD-345)
+
 using namespace muse;
 using namespace muse::vst;
 
@@ -47,7 +49,7 @@ bool VstModulesRepository::exists(const muse::audio::AudioResourceId& resourceId
 
     std::lock_guard lock(m_mutex);
 
-    return knownPlugins()->exists(resourceId);
+    return audioplugins::isPluginFound(*knownPlugins(), resourceId); // FontDaw (FD-345 fx-dropped)
 }
 
 PluginModulePtr VstModulesRepository::pluginModule(const muse::audio::AudioResourceId& resourceId) const
