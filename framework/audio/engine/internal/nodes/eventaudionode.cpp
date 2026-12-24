@@ -132,7 +132,7 @@ void EventAudioNode::seek(const TimePosition& position, const bool flushSound)
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -151,7 +151,7 @@ void EventAudioNode::flush()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -192,19 +192,31 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
 
     RetVal<synth::ISynthesizerPtr> synth = audioFactory()->makeSynth(m_trackId, requiredParams, m_playbackData.setupData);
 
+    //! FontDaw (FD-351 missing-vsti): the default synth stands in for a plugin that was not found, but the node keeps the
+    //! stored params: the app saves what the node reports. Other sounds are replaced as before (FD-352)
+    const bool isStandIn = !synth.ret && requiredParams.isValid() && requiredParams.type() == AudioSourceType::Vsti;
+
     if (!synth.ret) {
         synth = audioFactory()->makeDefaultSynth(m_trackId);
-        IF_ASSERT_FAILED(synth.val) {
+        if (!synth.val) {
             LOGE() << "Default synth not found!";
+            //! FontDaw (FD-351): the track is silent; the app saves what the node reports, also when nothing can play
+            if (m_synth) {
+                m_synth->paramsChanged().disconnect(this);
+                m_synth = nullptr;
+            }
+            m_params = requiredParams;
             return;
         }
     }
 
     m_synth = synth.val;
 
-    m_synth->paramsChanged().onReceive(this, [this](const AudioInputParams& params) {
-        m_paramsChanges.send(params);
-    });
+    if (!isStandIn) { // FontDaw (FD-351)
+        m_synth->paramsChanged().onReceive(this, [this](const AudioInputParams& params) {
+            m_paramsChanges.send(params);
+        });
+    }
 
     setupSource();
 
@@ -216,7 +228,7 @@ void EventAudioNode::applyInputParams(const AudioInputParams& requiredParams)
 
     setName(std::string("Source[") + m_synth->name() + "]");
 
-    m_params = m_synth->params();
+    m_params = isStandIn ? requiredParams : m_synth->params(); // FontDaw (FD-351)
     m_paramsChanges.send(m_params);
 }
 
@@ -229,7 +241,7 @@ void EventAudioNode::prepareToPlay()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -240,8 +252,8 @@ bool EventAudioNode::readyToPlay() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
-        return false;
+    if (!m_synth) {
+        return true; // FontDaw (FD-351 missing-vsti): silent, so there is nothing to wait for
     }
 
     return m_synth->readyToPlay();
@@ -251,7 +263,7 @@ async::Notification EventAudioNode::readyToPlayChanged() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return {};
     }
 
@@ -262,7 +274,7 @@ bool EventAudioNode::hasPendingChunks() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return false;
     }
 
@@ -273,7 +285,7 @@ void EventAudioNode::processInput()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
@@ -284,7 +296,7 @@ InputProcessingProgress EventAudioNode::inputProcessingProgress() const
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return {};
     }
 
@@ -295,7 +307,7 @@ void EventAudioNode::clearCache()
 {
     ONLY_AUDIO_ENGINE_THREAD;
 
-    IF_ASSERT_FAILED(m_synth) {
+    if (!m_synth) {
         return;
     }
 
