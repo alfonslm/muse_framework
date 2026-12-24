@@ -59,6 +59,7 @@ public:
     async::Notification availableOutputDevicesChanged() const override;
     void updateDeviceMap();
     void defaultOutputDeviceChanged(); // FontDaw (FD-230)
+    void callOnMainThread(void (OSXAudioDriver::* method)()); // FontDaw (FD-336 hal-deadlock)
 
     std::vector<samples_t> availableOutputDeviceBufferSizes() const override;
     std::vector<sample_rate_t> availableOutputDeviceSampleRates() const override;
@@ -82,7 +83,8 @@ private:
     std::map<unsigned int, std::string> m_outputDevices = {}, m_inputDevices = {};
     mutable std::mutex m_devicesMutex;
     async::Notification m_availableOutputDevicesChanged;
-    std::atomic<bool> m_followsSystemDefault { false }; // FontDaw (FD-230): read on CoreAudio's notification thread
+    std::atomic<bool> m_followsSystemDefault { false }; // FontDaw (FD-230)
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true); // FontDaw (FD-336): false once the driver is being destroyed
 };
 }
 #endif // MUSE_AUDIO_OSXAUDIODRIVER_H
