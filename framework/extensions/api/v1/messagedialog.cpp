@@ -54,7 +54,8 @@ void MessageDialog::doOpen(const QString& contentTitle, const QString& text, con
             txt += detailed.toStdString();
         }
 
-        auto promise = interactive()->question(contentTitle.toStdString(), IInteractive::Text(txt, IInteractive::TextFormat::Auto), btns);
+        auto promise = interactive()->question(contentTitle.toStdString(), IInteractive::Text(txt, IInteractive::TextFormat::Auto),
+                                               interactive()->buttonDataList(btns));
         promise.onResolve(this, [this](const IInteractive::Result& res) {
             if (res.isButton(IInteractive::Button::Ok)) {
                 emit accepted();
