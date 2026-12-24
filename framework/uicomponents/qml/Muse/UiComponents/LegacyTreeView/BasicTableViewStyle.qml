@@ -99,6 +99,7 @@ Style {
             anchors.leftMargin: horizontalAlignment === Text.AlignLeft ? 12 : 1
             anchors.rightMargin: horizontalAlignment === Text.AlignRight ? 8 : 1
             text: styleData.value
+            textFormat: Text.PlainText // FontDaw (FD-443 untrusted-names-in-rich-text-labels)
             elide: Text.ElideRight
             color: textColor
             renderType: Text.NativeRendering
@@ -145,6 +146,7 @@ Style {
             anchors.verticalCenterOffset: 1
             elide: styleData.elideMode
             text: styleData.value !== undefined ? styleData.value.toString() : ""
+            textFormat: Text.PlainText // FontDaw (FD-443)
             color: styleData.textColor
             renderType: Settings.isMobile ? Text.QtRendering : Text.NativeRendering
         }
