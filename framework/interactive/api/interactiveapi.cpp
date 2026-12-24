@@ -47,7 +47,7 @@ InteractiveApi::InteractiveApi(api::IApiEngine* e)
  * Show information message
  * @method
  * @param {String} title Title
- * @param {String} text Message
+ * @param {String} text Message, shown as plain text
  * @return {Promise} - resolved when the message is closed
  * @example
  * Interactive.info("My title", "Some information").then(function() {
@@ -70,7 +70,7 @@ QJSValue InteractiveApi::info(const QString& contentTitle, const QString& text)
  * Show warning message
  * @method
  * @param {String} title Title
- * @param {String} text Message
+ * @param {String} text Message, shown as plain text
  * @return {Promise} - resolved when the message is closed
  * @example
  * Interactive.warning("My title", "Some warning").then(function() {
@@ -93,7 +93,7 @@ QJSValue InteractiveApi::warning(const QString& contentTitle, const QString& tex
  * Show error message
  * @method
  * @param {String} title Title
- * @param {String} text Message
+ * @param {String} text Message, shown as plain text
  * @return {Promise} - resolved when the message is closed
  * @example
  * Interactive.error("My title", "Some error").then(function() {
@@ -143,7 +143,7 @@ std::vector<muse::IInteractive::Button> InteractiveApi::buttons(const QJSValueLi
  * Ask a question
  * @method
  * @param {String} title Title
- * @param {String} text Message
+ * @param {String} text Message, shown as plain text
  * @param {ButtonCode[]} buttons Code of buttons
  * @return {Promise<ButtonCode>} - selected button
  * @example

@@ -23,6 +23,7 @@ set(MODULE_TEST muse_interactive_tests)
 set(MODULE_TEST_SRC
     ${CMAKE_CURRENT_LIST_DIR}/filedialogfilters_tests.cpp
     ${CMAKE_CURRENT_LIST_DIR}/interactive_tests.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/textformat_tests.cpp # FontDaw (FD-443)
     ${CMAKE_CURRENT_LIST_DIR}/mocks/interactivemock.h
     ${CMAKE_CURRENT_LIST_DIR}/mocks/interactiveuriregistermock.h
 )
@@ -33,6 +34,7 @@ set(MODULE_TEST_INCLUDE
 
 set(MODULE_TEST_LINK
     muse_interactive
+    muse_interactive_qml
 )
 
 include(SetupGTest)

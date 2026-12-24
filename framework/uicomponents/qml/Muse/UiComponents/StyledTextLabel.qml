@@ -29,6 +29,10 @@ Text {
     readonly property bool isEmpty: text.length === 0
     property bool displayTruncatedTextOnHover: false
 
+    //! FontDaw (FD-443 untrusted-names-in-rich-text-labels): a text can hold a name from a received file, and in rich text an <img> makes the app
+    //! fetch a file or an address. A label with markup of its own sets the format, and escapes what it puts in from elsewhere
+    textFormat: Text.PlainText
+
     color: ui.theme.fontPrimaryColor
     linkColor: ui.theme.linkColor
     opacity: root.enabled ? 1.0 : ui.theme.itemOpacityDisabled

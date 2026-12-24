@@ -58,6 +58,7 @@ ColumnLayout {
         Layout.fillWidth: true
 
         text: qsTrc("update", "You can change this anytime in <b>Preferences > General</b>.")
+        textFormat: Text.StyledText
 
         horizontalAlignment: Qt.AlignLeft
         wrapMode: Text.WordWrap

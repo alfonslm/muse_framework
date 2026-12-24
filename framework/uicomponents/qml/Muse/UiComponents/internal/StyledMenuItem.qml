@@ -118,7 +118,11 @@ ListItemBlank {
         property string id: root.modelData?.id ?? ""
 
         property string title: root.modelData?.title ?? ""
-        property string titleWithMnemonicUnderline: root.modelData?.titleWithMnemonicUnderline ?? title
+        property string titleWithMnemonicUnderline: root.modelData?.titleWithMnemonicUnderline ?? escaped(title) // FontDaw (FD-443 untrusted-names-in-rich-text-labels)
+
+        function escaped(text: string): string {
+            return text.replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        }
 
         property bool hasShortcuts: Boolean(root.modelData?.shortcuts)
         property string shortcuts: hasShortcuts ? root.modelData.shortcuts : ""

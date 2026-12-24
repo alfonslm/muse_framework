@@ -40,6 +40,7 @@ void MessageDialog::doOpen(const QString& contentTitle, const QString& text, con
     if (btns.size() <= 1) {
         IInteractive::Text t;
         t.text = text.toStdString();
+        t.format = IInteractive::TextFormat::Auto; // FontDaw (FD-443 untrusted-names-in-rich-text-labels): as before, a plugin may use markup
         t.detailedText = detailed.toStdString();
         interactive()->error(contentTitle.toStdString(), t).onResolve(this, [this](const IInteractive::Result&) {
             emit accepted();
@@ -53,7 +54,8 @@ void MessageDialog::doOpen(const QString& contentTitle, const QString& text, con
             txt += detailed.toStdString();
         }
 
-        auto promise = interactive()->question(contentTitle.toStdString(), txt, btns);
+        auto promise = interactive()->question(contentTitle.toStdString(), IInteractive::Text(txt, IInteractive::TextFormat::Auto),
+                                               interactive()->buttonDataList(btns));
         promise.onResolve(this, [this](const IInteractive::Result& res) {
             if (res.isButton(IInteractive::Button::Ok)) {
                 emit accepted();
