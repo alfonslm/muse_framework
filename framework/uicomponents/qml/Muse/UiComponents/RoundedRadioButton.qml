@@ -30,6 +30,7 @@ RadioDelegate {
 
     default property Component contentComponent
 
+    property int textFormat: Text.PlainText // FontDaw (FD-443 untrusted-names-in-rich-text-labels)
     property alias navigation: keynavCtrl
 
     ButtonGroup.group: ListView.view && ListView.view instanceof RadioButtonGroup ? ListView.view.radioButtonGroup : null
@@ -89,6 +90,7 @@ RadioDelegate {
                     property string accessibleName: text
 
                     text: root.text
+                    textFormat: root.textFormat
                     font: root.font
                     horizontalAlignment: Qt.AlignLeft
                     wrapMode: Text.WordWrap
