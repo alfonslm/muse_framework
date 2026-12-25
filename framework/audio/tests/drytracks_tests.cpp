@@ -144,6 +144,13 @@ public:
     //! The params of a toggle (the factory keeps the instance, as the real one does)
     void setParams(const AudioFxParams& params) { m_params = params; }
 
+    //! FontDaw (FD-349): the user edits the effect, and it reports its new state
+    void edit(const std::string& state)
+    {
+        m_params.configuration["state"] = state;
+        m_paramsChanged.send(m_params);
+    }
+
 private:
     AudioFxParams m_params;
     FxSettingsPtr m_settings;
@@ -229,6 +236,20 @@ public:
         auto it = m_sources.find(trackId);
         ASSERT_TRUE(it != m_sources.end());
         it->second->setLevel(level);
+    }
+
+    //! FontDaw (FD-349): the effects that carry this state
+    std::vector<TestFxPtr> fxWithState(const std::string& state) const
+    {
+        std::vector<TestFxPtr> result;
+        for (const auto& [_, fx] : m_instances) {
+            const AudioUnitConfig& config = fx->params().configuration;
+            const auto it = config.find("state");
+            if (it != config.end() && it->second == state) {
+                result.push_back(fx);
+            }
+        }
+        return result;
     }
 
     AudioResourceMetaList availableInputResources() const override { return {}; }
@@ -900,4 +921,32 @@ TEST_F(Audio_DryTracks, DryTrack_ResumeAfterALatch_InactiveLatentEffect_BypassLi
     for (samples_t i = 0; i < resumed.size(); ++i) {
         ASSERT_NEAR(resumed[i], i < LATENCY ? 0.f : SOURCE_LEVEL, TOLERANCE) << "resumed: frame " << i;
     }
+}
+
+//! FontDaw (FD-349 shared-master-fx): two windows with the same effect in the same slot of their masters. Each has a
+//! processor of its own: an edit in one project must not reach the other's settings, which the next save writes
+TEST_F(Audio_DryTracks, TwoWindowsWithTheSameMasterEffectDoNotShareIt)
+{
+    m_factory->fx("limiter");
+    AudioFxChain first = fxChainOf("limiter");
+    first.at(0).configuration["state"] = "first";
+    AudioFxChain second = fxChainOf("limiter");
+    second.at(0).configuration["state"] = "second";
+
+    AudioContext other(1, &m_execOperation, &m_timing);
+    ASSERT_TRUE(other.init());
+    other.setOutputSpec(OutputSpec { RATE, BLOCK, 2 });
+
+    m_context->setFxChainParams(MASTER_TRACK_ID, first);
+    other.setFxChainParams(MASTER_TRACK_ID, second);
+
+    EXPECT_EQ(m_factory->fxWithState("first").size(), 1u);
+    ASSERT_EQ(m_factory->fxWithState("second").size(), 1u);
+
+    m_factory->fxWithState("second").front()->edit("second, edited");
+
+    EXPECT_EQ(m_context->params(MASTER_TRACK_ID).val.fxChain, first);
+    EXPECT_EQ(other.params(MASTER_TRACK_ID).val.fxChain.at(0).configuration.at("state"), "second, edited");
+
+    other.deinit();
 }

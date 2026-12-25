@@ -79,6 +79,14 @@ using PlaybackSetupData = mpe::PlaybackSetupData;
 static constexpr TrackId INVALID_TRACK_ID = -1;
 static constexpr TrackId MASTER_TRACK_ID = 0;
 
+//! FontDaw (FD-349 shared-master-fx): the id under which the effects of a window's master are made and found. Every window's
+//! master track has the id MASTER_TRACK_ID, and the effects of all windows are kept in one place. Below INVALID_TRACK_ID, so
+//! never a track's own id
+inline constexpr TrackId masterFxTrackId(const AudioCtxId ctxId)
+{
+    return INVALID_TRACK_ID - 1 - static_cast<TrackId>(ctxId);
+}
+
 static constexpr char DEFAULT_DEVICE_ID[] = "default";
 
 #ifdef Q_OS_WIN

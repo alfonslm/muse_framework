@@ -485,7 +485,9 @@ void AudioContext::onFxChainParamsChanged(Track& track, const AudioFxChain& para
     std::shared_ptr<IPlayheadPosition> playheadPosition = std::static_pointer_cast<IPlayheadPosition>(m_player);
 
     // Make fx chain
-    FxChainPtr fxChain = audioFactory()->makeTrackFxChain(trackId, params);
+    //! FontDaw (FD-349 shared-master-fx): each window's master has effects of its own
+    const TrackId fxTrackId = trackId == MASTER_TRACK_ID ? masterFxTrackId(m_ctxId) : trackId;
+    FxChainPtr fxChain = audioFactory()->makeTrackFxChain(fxTrackId, params);
     fxChain->setPlayheadPosition(playheadPosition);
     fxChain->fxChainSpecChanged().onReceive(this, [this, trackId](const AudioFxChain& fxChainSpec) {
         if (Track* t = this->track(trackId)) {

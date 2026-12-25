@@ -274,7 +274,7 @@ public:
                 fxList.push_back(std::make_shared<SlowLoadingFx>(fx.second, false));
             } else if (fx.second.resourceMeta.id == "PositionFx") {
                 fxList.push_back(std::make_shared<PositionFx>(fx.second));
-            } else if (trackId == MASTER_TRACK_ID) {
+            } else if (trackId <= MASTER_TRACK_ID) { // FontDaw (FD-349 shared-master-fx): masterFxTrackId()
                 fxList.push_back(std::make_shared<HalfGainFx>(fx.second));
             }
         }
