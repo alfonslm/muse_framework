@@ -33,6 +33,7 @@ FocusScope {
     property bool isIndeterminate: false
 
     property alias text: label.text
+    property alias textFormat: label.textFormat // FontDaw (FD-443 untrusted-names-in-rich-text-labels)
     property alias font: label.font
     property alias backgroundColor: box.color
     property alias backgroundOpacity: box.opacity

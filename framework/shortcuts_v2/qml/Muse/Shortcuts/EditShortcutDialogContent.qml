@@ -79,6 +79,7 @@ Item {
             StyledTextLabel {
                 id: informationText
 
+                textFormat: Text.StyledText // FontDaw (FD-443 untrusted-names-in-rich-text-labels): the models escape the names in it
                 width: parent.width
                 horizontalAlignment: Qt.AlignLeft
             }

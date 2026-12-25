@@ -52,6 +52,7 @@ BasicTableViewStyle {
         Text {
             visible: styleData.column === 0 && styleData.hasChildren
             text: styleData.isExpanded ? "\u25bc" : "\u25b6"
+            textFormat: Text.PlainText // FontDaw (FD-443)
             color: !control.activeFocus || styleData.selected ? styleData.textColor : "#666"
             font.pointSize: 10
             renderType: Text.NativeRendering
